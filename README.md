@@ -10,6 +10,7 @@ Linki yapıştır, en yüksek kalitede indirsin. Windows için basit bir masaüs
 - **İlk açılış biraz sürer:** Program ihtiyaç duyduğu araçları (ffmpeg, Deno, yt-dlp, toplam ~150 MB) bir kereliğine indirir.
 - **Windows uyarı verebilir:** "Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** de. Exe imzasız olduğu için bu uyarı çıkıyor.
 - **Güncelleme:** Yeni sürüm çıktığında pencerenin sol altında **"Yeni sürüm hazır"** kartı çıkar. **Güncelle**'ye basman yeterli.
+- **Kaldırma:** Ayarlar → Uygulamalar (veya Denetim Masası → Program ekle veya kaldır) listesinde **Video İndirici**'yi bulup **Kaldır** de. Program, kısayolları, indirdiği araçlar ve ayarları silinir; indirdiğin videolara dokunulmaz. Yönetici izni gerekmez.
 
 ## Özellikler
 - Video: sunulan en yüksek çözünürlük (4K/8K dahil), MP4

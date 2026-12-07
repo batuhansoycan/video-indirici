@@ -24,8 +24,12 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   4. Kurulu kopya `--kuruldu` ile açılır ve "Kurulum tamam" kartını gösterir.
   - Kurulu exe ilk kez açıldığında (ör. eski sürümden güncellenince) eksik kısayollar bir kere tamamlanır. Ayardaki `kisayol_kontrol` bayrağı bunu tek seferle sınırlar.
   - Test ortam değişkenleri: `VIDEO_INDIRICI_KURULUM`, `VIDEO_INDIRICI_MASAUSTU` (kısayol sadece buraya yazılır), `VIDEO_INDIRICI_SURUM` (sürümü eski göstermek için).
-- **Güncelleme bildirimi (v1.0.2+):** Sol altta tek seferlik kayarak beliren kart çıkar. İçinde release açıklamasındaki ilk 4 "- " maddesi ve **Güncelle / Sonra** düğmeleri var. "Sonra" denirse üstte küçük yeşil düğme kalır.
-- **Programın kendi güncellemesi:** Açılışta `batuhansoycan/video-indirici` reposunun son release'ine bakılır. Etiketi `SURUM`'dan büyükse ve içinde `VideoIndirici.exe` varsa yeşil düğme görünür. Tıklanınca:
+- **Güncelleme bildirimi (v1.0.2+, v1.0.4'te düzeltildi):** Sol altta tek seferlik kayarak beliren kart çıkar. İçinde release açıklamasındaki ilk 4 "- " maddesi ve **Güncelle / Sonra** düğmeleri var. "Sonra" kartı kapatır, bir sonraki açılışta tekrar sorulur (sağ üst düğme yok, kullanıcı istemiyor).
+- **Program ekle veya kaldır kaydı (v1.0.5+):** Kurulu kopya her açılışta `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\VideoIndirici` anahtarını yazar/günceller: ad, sürüm, yayımcı, simge, klasör, boyut (exe + araç klasörü, KB), `NoModify/NoRepair=1`, `UninstallString = "<exe>" --kaldir`. HKCU olduğu için yönetici izni gerekmez. Güncellemeden sonra yeni exe aynı yerden açıldığı için listedeki sürüm kendiliğinden güncellenir.
+- **Kaldırma (`--kaldir`):** Başka açık Video İndirici varsa (tasklist; bizim PID ve ebeveyn hariç) "önce kapat" uyarısı verir. Değilse onay sorar, sonra kısayolları (.lnk/.url), araç klasörünü, ayar klasörünü ve kayıt anahtarını siler. Program klasörü, exe çalışırken silinemediği için gizli bir `cmd` döngüsüyle silinir: saniyede bir `rmdir` dener, klasör gidince çıkar (en fazla ~30 sn). Komut doğrudan komut satırıyla verilir (dosyaya yazılmaz), Türkçe karakterli yollar bozulmasın diye.
+  - **Hata/ders:** İlk denemede `DETACHED_PROCESS` bayrağı kullanıldı. Konsolsuz cmd'de `ping` hata verip döngü hemen bitti, klasör silinmedi. Sadece `CREATE_NO_WINDOW` (gizli konsol) ile çalışıyor.
+  - Test bayrakları: `--sessiz` (soru sormadan kaldırır), `VIDEO_INDIRICI_KAYIT` (kayıt anahtarı adı), `APPDATA` (ayar klasörü yerini değiştirmek için).
+- **Programın kendi güncellemesi:** Açılışta `batuhansoycan/video-indirici` reposunun son release'ine bakılır. Etiketi `SURUM`'dan büyükse ve içinde `VideoIndirici.exe` varsa sol alt kart çıkar. "Güncelle"ye basılınca:
   1. Yeni exe `.new` olarak indirilir.
   2. Çalışan exe `.old` olarak yeniden adlandırılır (Windows buna izin veriyor).
   3. `.new` dosyası asıl adı alır, yeni exe başlatılır.
@@ -39,7 +43,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 2. Değişikliği commit edip push et.
 3. Etiketi oluşturup gönder: `git tag v1.0.1` ve ardından `git push origin v1.0.1`.
 4. GitHub Actions exe'yi derleyip Releases'a koyar (~3 dk). Etiket ile `SURUM` farklıysa iş akışı durur.
-5. Programı kullananlar bir sonraki açılışta "Güncelle" düğmesini görür.
+5. Programı kullananlar bir sonraki açılışta sol altta "Yeni sürüm hazır" kartını görür.
 
 ## Sürümler
 - **v1.0.0:** İlk sürüm. Yeniden başlatma hatası var, kimse indirmeden 1.0.1 çıktı.
@@ -50,6 +54,8 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   - **Hata:** 1.0.2–1.0.3'te güncelleme kartı hiç çıkmıyordu. Sebep: kart genişliğini sabitlemek için son anda `place(width=330)` eklenmişti. CustomTkinter buna `ValueError` veriyor. Hata `_olaylari_isle` içinde yakalanmadığı için döngü yeniden kurulmadı. Sonuç: kart yok, düğme yok, sonraki tüm mesajlar (indirme ilerlemesi dahil) işlenmiyor. Ekran görüntüsü bu değişiklikten ÖNCE alınmıştı, değişiklikten sonra tekrar bakılmadı.
   - **Düzeltme:** Genişlik başlık etiketine verildi (`CTkLabel(width=300)`). Döngü her mesajı ayrı `try` içinde işliyor. Sağ üst düğme kaldırıldı (kullanıcı istemiyor), "Sonra" sonraki açılışa erteliyor.
   - **1.0.2/1.0.3 kurtarma:** O sürümler kendini güncelleyemiyor, kullanıcı exe'yi linkten tekrar indirip açmalı. Bunun için `kendini_kur` artık kurulu sürüm daha eskiyse üzerine yazıyor. Kurulu sürüm `surum.txt` dosyasından okunuyor. Dosya yoksa (1.0.2/1.0.3 kurulumu) eski sayılıyor.
+
+- **v1.0.5:** "Program ekle veya kaldır" listesine kayıt ve `--kaldir` ile kaldırma eklendi (kullanıcı listede görmediğini sordu).
 
 ## Kararlar
 - **2026-12-07:**
@@ -73,6 +79,14 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - **Kurulumu değiştirme:** Kurulum klasöründe gerçek 1.0.2 varken İndirilenler'den 1.0.4 açıldı. Üzerine yazdı, `surum.txt=1.0.4`, kısayol var, `--kuruldu` ile açıldı ✓
 - **Bu bilgisayar:** Kurulu 1.0.1 → 1.0.4. Exe, release'teki sha256 ile aynı ✓
 - **Kural:** Yayından önceki SON derlemeyle görsel kontrol yapılmalı. Arada yapılan "küçük" değişiklik de yeniden test edilmeli.
+
+## Test kaydı (v1.0.5)
+Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`) ve ayrı kayıt anahtarı (`VideoIndiriciTest`) ile, derlenmiş exe kullanılarak:
+- **Kurulum → kayıt:** İndirilenler benzeri klasörden açılan exe kendini kurdu, kurulu kopya anahtarı yazdı (sürüm 1.0.5, boyut ~21 MB, UninstallString doğru) ✓
+- **Listede görünüm:** appwiz.cpl'de "Video İndirici · batuhansoycan · 21,2 MB · 1.0.5", simgeli (ekran görüntüsü) ✓
+- **Program açıkken kaldır:** "Önce programı kapat" uyarısı çıktı (ekran görüntüsü) ✓
+- **Onay sorusu:** Evet/Hayır penceresi doğru metinle çıktı (ekran görüntüsü) ✓
+- **Kaldırma:** Kurulu exe'den `--kaldir --sessiz`. Kısayol, araç klasörü, ayar klasörü, kayıt anahtarı ve program klasörü silindi, `Programlar Ş` içinde dosya kalmadı ✓ (ilk derlemede program klasörü kalıyordu → DETACHED_PROCESS hatası, düzeltilip yeniden derlendi ve tekrar test edildi)
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.

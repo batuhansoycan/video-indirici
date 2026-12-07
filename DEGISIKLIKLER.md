@@ -4,6 +4,10 @@ Her sürümün "- " ile başlayan maddeleri GitHub Releases açıklamasına konu
 programdaki "Yeni sürüm hazır" kartında gösterilir (ilk 4 madde). Kısa ve
 kullanıcının anlayacağı dilde yaz.
 
+## v1.0.5
+- Program artık Denetim Masası'ndaki "Program ekle veya kaldır" listesinde görünüyor
+- Listeden "Kaldır" deyince program, kısayolları, araçları ve ayarları silinir (videolarına dokunulmaz)
+
 ## v1.0.4
 - Yeni sürüm kartı sol altta düzgün çıkıyor (1.0.2 ve 1.0.3'te çıkmıyordu)
 - Sağ üstteki güncelleme düğmesi kaldırıldı; "Sonra" dersen bir sonraki açılışta tekrar sorar

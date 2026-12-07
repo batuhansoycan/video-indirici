@@ -32,7 +32,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.4"  # ortam değişkeni sadece test için
+SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.5"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
@@ -46,6 +46,9 @@ SISTEM_ARACLARI = os.environ.get("VIDEO_INDIRICI_TEMIZ") != "1"  # test: sistemd
 AYAR_DOSYASI = Path(os.environ.get("APPDATA", Path.home())) / "video-indirici" / "ayarlar.json"
 WINGET_PAKETLER = YEREL / "Microsoft" / "WinGet" / "Packages"
 PENCERESIZ = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+# "Program ekle veya kaldır" kaydı (ortam değişkeni sadece test için)
+KALDIRMA_ANAHTARI = ("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
+                     + os.environ.get("VIDEO_INDIRICI_KAYIT", "VideoIndirici"))
 
 KAYNAK = {
     # yt-dlp ekibinin yt-dlp için derlediği ffmpeg
@@ -216,6 +219,112 @@ def kendini_kur() -> bool:
         return True
     except Exception:
         return False  # kurulamazsa bulunduğu yerden çalışmaya devam
+
+
+def kurulu_kopya_mi() -> bool:
+    """Bu işlem Programlar klasöründeki kurulu exe mi?"""
+    try:
+        return DONDURULMUS and Path(sys.executable).resolve() == (KURULUM_KLASORU / EXE_ADI).resolve()
+    except OSError:
+        return False
+
+
+def klasor_boyutu(klasor: Path) -> int:
+    try:
+        return sum(f.stat().st_size for f in klasor.rglob("*") if f.is_file())
+    except OSError:
+        return 0
+
+
+def kaldirma_kaydi_yaz(exe: Path) -> bool:
+    """"Program ekle veya kaldır" listesine kaydı yazar/günceller. Kayıt kullanıcıya
+    özel bölüme (HKCU) yazılır, yönetici izni gerekmez. İlk kez yazıldıysa True."""
+    import winreg
+    from datetime import date
+    yeni = True
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, KALDIRMA_ANAHTARI))
+        yeni = False
+    except OSError:
+        pass
+    boyut_kb = (klasor_boyutu(exe.parent) + klasor_boyutu(ARAC_KLASORU)) // 1024
+    degerler = {
+        "DisplayName": APP_ADI,
+        "DisplayVersion": SURUM,
+        "Publisher": REPO.split("/")[0],
+        "DisplayIcon": f'"{exe}",0',
+        "InstallLocation": str(exe.parent),
+        "UninstallString": f'"{exe}" --kaldir',
+        "URLInfoAbout": f"https://github.com/{REPO}",
+    }
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, KALDIRMA_ANAHTARI) as k:
+        for ad, deger in degerler.items():
+            winreg.SetValueEx(k, ad, 0, winreg.REG_SZ, deger)
+        if yeni:
+            winreg.SetValueEx(k, "InstallDate", 0, winreg.REG_SZ, date.today().strftime("%Y%m%d"))
+        winreg.SetValueEx(k, "EstimatedSize", 0, winreg.REG_DWORD, min(boyut_kb, 0xFFFFFFFF))
+        winreg.SetValueEx(k, "NoModify", 0, winreg.REG_DWORD, 1)  # "Değiştir/Onar" düğmesi yok
+        winreg.SetValueEx(k, "NoRepair", 0, winreg.REG_DWORD, 1)
+    return yeni
+
+
+def baska_kopya_acik_mi() -> bool:
+    """Bizden başka açık Video İndirici var mı? (onefile exe her açılışta 2 işlem:
+    açıcı + program; bizimkiler kendi numaramız ve ebeveynimiz)"""
+    try:
+        cikti = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE_ADI}", "/FO", "CSV", "/NH"],
+                               capture_output=True, text=True, timeout=15, creationflags=PENCERESIZ).stdout
+    except Exception:
+        return False
+    bizimkiler = {os.getpid(), os.getppid()}
+    for satir in cikti.splitlines():
+        parcalar = [p.strip('"') for p in satir.split('","')]
+        if len(parcalar) > 1 and parcalar[1].isdigit() and int(parcalar[1]) not in bizimkiler:
+            return True
+    return False
+
+
+def kaldir() -> None:
+    """Listeden "Kaldır" denince Windows `VideoIndirici.exe --kaldir` çalıştırır."""
+    import tkinter as tk
+    from tkinter import messagebox
+    sessiz = "--sessiz" in sys.argv  # test: soru sormadan kaldır
+    kok = tk.Tk()
+    kok.withdraw()
+    if not sessiz:
+        if baska_kopya_acik_mi():
+            messagebox.showwarning(APP_ADI, "Video İndirici şu an açık. Önce programı kapat, sonra tekrar kaldır.")
+            return
+        if not messagebox.askyesno(
+                APP_ADI, "Video İndirici bilgisayardan kaldırılsın mı?\n\n"
+                "Program, kısayolları, indirdiği araçlar (ffmpeg, Deno, yt-dlp) ve ayarları silinir.\n"
+                "İndirdiğin videolara dokunulmaz.", icon="question"):
+            return
+
+    for klasor in kisayol_klasorleri():
+        for uzanti in (".lnk", ".url"):
+            (klasor / f"{APP_ADI}{uzanti}").unlink(missing_ok=True)
+    shutil.rmtree(ARAC_KLASORU, ignore_errors=True)
+    shutil.rmtree(AYAR_DOSYASI.parent, ignore_errors=True)
+    try:
+        import winreg
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, KALDIRMA_ANAHTARI)
+    except OSError:
+        pass
+
+    # Program klasörünü biz kapandıktan sonra cmd silsin: çalışan exe kendini silemez.
+    # Komut dosyaya yazılmadan doğrudan verilir; böylece Türkçe karakterli yollar bozulmaz.
+    # Her saniye dener, klasör gidince (en fazla ~30 sn) biter.
+    if (KURULUM_KLASORU / EXE_ADI).exists():
+        h = str(KURULUM_KLASORU)
+        komut = (f'cmd /c "for /l %i in (1,1,30) do (ping -n 2 127.0.0.1 >nul & '
+                 f'rmdir /s /q "{h}" 2>nul & if not exist "{h}" exit)"')
+        # DETACHED_PROCESS kullanma: konsolsuz cmd'de ping hata verip döngü hemen biter.
+        # CREATE_NO_WINDOW gizli bir konsol verir; biz kapanınca da cmd çalışmaya devam eder.
+        subprocess.Popen(komut, cwd=tempfile.gettempdir(), close_fds=True, creationflags=PENCERESIZ)
+    if not sessiz:
+        messagebox.showinfo(APP_ADI, "Video İndirici kaldırıldı.")
+    kok.destroy()
 
 
 def surum_notlari(govde: str, en_fazla=4) -> list[str]:
@@ -479,6 +588,12 @@ class Uygulama(ctk.CTk):
         self._gonder("oran", 0)
         self._gonder("durum", "Hazır. Linki yapıştırıp İNDİR'e bas.")
         self._gonder("hazir")
+        if kurulu_kopya_mi():  # her açılışta sürüm/boyut güncel kalsın (güncellemeden sonra da)
+            try:
+                if kaldirma_kaydi_yaz(Path(sys.executable)):
+                    self._gonder("kayit", "Program ekle veya kaldır listesine eklendi.")
+            except Exception as e:
+                self._gonder("kayit", f"Kaldırma kaydı yazılamadı: {e}")
         self._program_surum_kontrol()
         if self.smoke and self.smoke[2] == "kart":  # test: kart animasyonu bitsin, sonra kontrol et
             import time
@@ -717,6 +832,9 @@ class Uygulama(ctk.CTk):
 
 
 if __name__ == "__main__":
+    if "--kaldir" in sys.argv:
+        kaldir()
+        sys.exit(0)
     if "--smoke" in sys.argv:
         i = sys.argv.index("--smoke")
         uygulama = Uygulama(smoke=sys.argv[i + 1:i + 5])
