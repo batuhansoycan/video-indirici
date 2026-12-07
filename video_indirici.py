@@ -7,8 +7,12 @@ Açılış akışı (arka planda, düğme "Hazırlanıyor…" yazarken):
   2. yt-dlp'nin resmi tek dosyalık sürümü (zip) araç klasörüne indirilir ya da
      yenisi varsa güncellenir, sonra oradan içe aktarılır. Böylece exe yeniden
      derlenmeden yt-dlp hep güncel kalır.
-  3. GitHub'da programın yeni sürümü var mı diye bakılır; varsa
-     "Güncelle" düğmesi çıkar, tıklanınca exe kendini değiştirir.
+  3. GitHub'da programın yeni sürümü var mı diye bakılır; varsa sol altta
+     bildirim kartı çıkar, "Güncelle" denince exe kendini değiştirir.
+
+Kurulum: exe ilk kez Programlar klasörü dışından (ör. İndirilenler) açılınca
+kendini %LOCALAPPDATA%\\Programs\\VideoIndirici'ye kopyalar, masaüstü ve Başlat
+menüsüne kısayol ekler ve oradan yeniden açılır.
 
 İndirme: en iyi görüntü + en iyi ses ayrı indirilir, ffmpeg tek MP4'te birleştirir.
 """
@@ -28,13 +32,15 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-SURUM = "1.0.1"
+SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.2"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
 
 DONDURULMUS = getattr(sys, "frozen", False)  # PyInstaller exe'si mi?
 YEREL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
+KURULUM_KLASORU = Path(os.environ.get("VIDEO_INDIRICI_KURULUM", YEREL / "Programs" / "VideoIndirici"))
+TEST_MASAUSTU = os.environ.get("VIDEO_INDIRICI_MASAUSTU")  # test: kısayol sadece buraya
 ARAC_KLASORU = Path(os.environ.get("VIDEO_INDIRICI_ARAC", YEREL / "VideoIndirici"))
 SISTEM_ARACLARI = os.environ.get("VIDEO_INDIRICI_TEMIZ") != "1"  # test: sistemdekileri yok say
 AYAR_DOSYASI = Path(os.environ.get("APPDATA", Path.home())) / "video-indirici" / "ayarlar.json"
@@ -126,6 +132,81 @@ def ayar_yaz(ayar: dict) -> None:
         pass
 
 
+def bagimsiz_baslat(exe: Path, *argumanlar: str) -> None:
+    """Exe'yi bizden bağımsız yeni bir program olarak açar.
+    PYINSTALLER_RESET_ENVIRONMENT olmadan yeni exe bizim alt işlemimiz sanılır
+    ve biz kapanınca bozulur (PyInstaller ≥6.9 kuralı)."""
+    subprocess.Popen([str(exe), *argumanlar], close_fds=True,
+                     env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+
+
+def kisayol_klasorleri() -> list[Path]:
+    """Masaüstü ve Başlat menüsü klasörleri. Windows'tan sorulur, çünkü iş
+    bilgisayarlarında masaüstü çoğu zaman OneDrive içine taşınmış olur."""
+    if TEST_MASAUSTU:
+        return [Path(TEST_MASAUSTU)]
+    import ctypes
+    klasorler = []
+    for csidl in (0x10, 0x02):  # CSIDL_DESKTOPDIRECTORY, CSIDL_PROGRAMS
+        tampon = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, tampon) == 0:
+            klasorler.append(Path(tampon.value))
+    return klasorler
+
+
+def kisayollari_olustur(exe: Path) -> list[Path]:
+    """Eksik olan kısayolları oluşturur (var olana dokunmaz). Oluşanları döndürür."""
+    import base64
+    olusan = []
+    for klasor in kisayol_klasorleri():
+        lnk = klasor / f"{APP_ADI}.lnk"
+        if lnk.exists() or (klasor / f"{APP_ADI}.url").exists():
+            continue
+        tirnak = lambda p: str(p).replace("'", "''")
+        betik = (f"$l=(New-Object -ComObject WScript.Shell).CreateShortcut('{tirnak(lnk)}');"
+                 f"$l.TargetPath='{tirnak(exe)}';$l.WorkingDirectory='{tirnak(exe.parent)}';"
+                 f"$l.IconLocation='{tirnak(exe)},0';$l.Save()")
+        try:  # Türkçe karakterler bozulmasın diye komut UTF-16 base64 olarak verilir
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                            base64.b64encode(betik.encode("utf-16-le")).decode()],
+                           timeout=30, creationflags=PENCERESIZ, capture_output=True)
+        except Exception:
+            pass
+        if not lnk.exists():
+            # PowerShell kısıtlıysa (bazı iş bilgisayarları) internet kısayolu biçimi de çalışır
+            try:
+                (klasor / f"{APP_ADI}.url").write_text(
+                    f"[InternetShortcut]\nURL={exe.as_uri()}\nIconFile={exe}\nIconIndex=0\n", encoding="utf-8")
+                lnk = klasor / f"{APP_ADI}.url"
+            except Exception:
+                continue
+        olusan.append(lnk)
+    return olusan
+
+
+def kendini_kur() -> bool:
+    """Exe Programlar klasörü dışından açıldıysa oraya kopyalanır, kısayollar
+    eklenir ve kurulu kopya açılır. True dönerse bu işlem kapanmalı."""
+    hedef = KURULUM_KLASORU / EXE_ADI
+    try:
+        if Path(sys.executable).resolve() == hedef.resolve():
+            return False
+        KURULUM_KLASORU.mkdir(parents=True, exist_ok=True)
+        if not hedef.exists():  # zaten kuruluysa üzerine yazma; o kendi kendini günceller
+            shutil.copy2(sys.executable, hedef)
+        kisayollari_olustur(hedef)
+        bagimsiz_baslat(hedef, "--kuruldu")
+        return True
+    except Exception:
+        return False  # kurulamazsa bulunduğu yerden çalışmaya devam
+
+
+def surum_notlari(govde: str, en_fazla=4) -> list[str]:
+    """Release açıklamasındaki '- madde' satırlarını alır."""
+    maddeler = [s.strip()[2:].strip() for s in (govde or "").splitlines() if s.strip().startswith(("- ", "* "))]
+    return maddeler[:en_fazla]
+
+
 def boyut_yaz(b) -> str:
     if not b:
         return "?"
@@ -143,8 +224,10 @@ class Iptal(Exception):
 # ---------------------------------------------------------------- uygulama
 
 class Uygulama(ctk.CTk):
-    def __init__(self, smoke: list | None = None):
+    def __init__(self, smoke: list | None = None, kuruldu: bool = False):
         super().__init__()
+        self.kuruldu = kuruldu  # kendini_kur() az önce kurup bizi açtıysa
+        self.kart = None  # sol alttaki bildirim kartı
         # Test modu: --smoke <link> <klasör> <bicim> <kayıt dosyası> → pencere gizli, indir, kapan
         self.smoke = smoke
         self.smoke_kayit = smoke[3] if smoke else None
@@ -279,8 +362,16 @@ class Uygulama(ctk.CTk):
                         self.destroy()
                         return
                 elif tur == "yeni_surum":
-                    self.guncelle_btn.configure(text=f"Yeni sürüm {veri} – Güncelle")
-                    self.guncelle_btn.pack(side="right")
+                    notlar = veri["notlar"] or ["Hata düzeltmeleri ve iyileştirmeler."]
+                    self._bildirim(f"Yeni sürüm hazır: {veri['etiket']}",
+                                   "\n".join("• " + n for n in notlar),
+                                   [("Sonra", self._guncellemeyi_ertele, False),
+                                    ("Güncelle", self._program_guncelle, True)])
+                elif tur == "kurulum_bildir":
+                    self._bildirim("Kurulum tamam",
+                                   "Masaüstüne ve Başlat menüsüne kısayol eklendi.\n"
+                                   "İndirdiğin exe dosyasını artık silebilirsin.",
+                                   [("Tamam", self._bildirimi_kapat, True)])
                 elif tur == "kapat":
                     self.destroy()
         except queue.Empty:
@@ -293,6 +384,45 @@ class Uygulama(ctk.CTk):
             with open(self.smoke_kayit, "a", encoding="utf-8") as f:
                 f.write(f"[{tur}] {veri or ''}\n")
 
+    # ---- sol alt bildirim kartı
+    def _bildirim(self, baslik: str, metin: str, dugmeler: list):
+        """Sol alt köşede bir kez kayarak beliren kart. dugmeler: (yazı, komut, ana_düğme_mi)."""
+        self._bildirimi_kapat()
+        kart = ctk.CTkFrame(self, width=320, corner_radius=12, border_width=1,
+                            fg_color=("gray97", "gray16"), border_color=("gray70", "gray32"))
+        ctk.CTkLabel(kart, text=baslik, font=ctk.CTkFont(size=14, weight="bold"),
+                     anchor="w").pack(fill="x", padx=14, pady=(12, 2))
+        ctk.CTkLabel(kart, text=metin, justify="left", anchor="w", wraplength=290,
+                     font=ctk.CTkFont(size=12)).pack(fill="x", padx=14)
+        satir = ctk.CTkFrame(kart, fg_color="transparent")
+        satir.pack(fill="x", padx=14, pady=(10, 12))
+        for yazi, komut, ana in reversed(dugmeler):
+            renk = {} if ana else {"fg_color": "transparent", "border_width": 1,
+                                   "text_color": ("gray20", "gray85"), "hover_color": ("gray85", "gray25")}
+            ctk.CTkButton(satir, text=yazi, width=90, height=30, command=komut, **renk).pack(side="right", padx=(6, 0))
+        self.kart = kart
+        # Aşağıdan yukarı tek seferlik kayma (yavaşlayarak durur)
+        adim_sayisi, baslangic, bitis = 14, 140, -16
+        def kaydir(i=0):
+            if self.kart is not kart:
+                return
+            t = i / adim_sayisi
+            y = baslangic + (bitis - baslangic) * (1 - (1 - t) ** 3)
+            kart.place(x=16, rely=1.0, y=y, anchor="sw", width=330)  # sabit genişlik
+            if i < adim_sayisi:
+                self.after(16, kaydir, i + 1)
+        kaydir()
+
+    def _bildirimi_kapat(self):
+        if self.kart:
+            self.kart.destroy()
+            self.kart = None
+
+    def _guncellemeyi_ertele(self):
+        self._bildirimi_kapat()  # üstte küçük düğme kalsın, sonra da güncellenebilsin
+        self.guncelle_btn.configure(text=f"Yeni sürüm {self.yeni_surum['etiket']} – Güncelle")
+        self.guncelle_btn.pack(side="right")
+
     def _oran_gonder(self, metin):
         def f(oran):
             self._gonder("oran", oran)
@@ -303,6 +433,17 @@ class Uygulama(ctk.CTk):
     def _hazirla(self):
         ARAC_KLASORU.mkdir(parents=True, exist_ok=True)
         self._eski_exe_sil()
+        if self.kuruldu:
+            self._gonder("kayit", f"Program kuruldu: {KURULUM_KLASORU}")
+            self._gonder("kurulum_bildir")
+            self.ayar["kisayol_kontrol"] = True
+            ayar_yaz(self.ayar)
+        elif DONDURULMUS and not self.smoke and not self.ayar.get("kisayol_kontrol"):
+            # Kurulu exe ilk kez açılıyor (ör. eski sürümden güncellendi): eksik kısayolları ekle
+            if kisayollari_olustur(Path(sys.executable)):
+                self._gonder("kayit", "Masaüstüne ve Başlat menüsüne kısayol eklendi.")
+            self.ayar["kisayol_kontrol"] = True
+            ayar_yaz(self.ayar)
         self._araclari_kur()
         if not self._ytdlp_hazirla():
             return
@@ -385,17 +526,23 @@ class Uygulama(ctk.CTk):
         varlik = next((a for a in son.get("assets", []) if a["name"] == EXE_ADI), None)
         if not varlik:
             return
-        self.yeni_surum = {"etiket": son["tag_name"], "url": varlik["browser_download_url"]}
+        self.yeni_surum = {"etiket": son["tag_name"], "url": varlik["browser_download_url"],
+                           "notlar": surum_notlari(son.get("body", ""))}
         self._gonder("kayit", f"Yeni sürüm var: {son['tag_name']} (şu an {SURUM}).")
-        self._gonder("yeni_surum", son["tag_name"])
+        self._gonder("yeni_surum", self.yeni_surum)
 
     def _program_guncelle(self):
-        if not self.yeni_surum or self.indiriyor:
+        if not self.yeni_surum:
             return
+        if self.indiriyor:
+            self.durum.configure(text="Önce indirmenin bitmesini bekle, sonra güncelle.")
+            return
+        self._bildirimi_kapat()
         if not DONDURULMUS:
             self._yaz("Güncelleme sadece exe sürümünde çalışır (şu an Python ile açık).")
             return
         self.guncelle_btn.configure(state="disabled", text="Güncelleniyor…")
+        self.guncelle_btn.pack(side="right")
         self.indir_btn.configure(state="disabled")
         threading.Thread(target=self._program_guncelle_is, daemon=True).start()
 
@@ -409,10 +556,7 @@ class Uygulama(ctk.CTk):
             eski.unlink(missing_ok=True)
             os.replace(exe, eski)
             os.replace(yeni, exe)
-            # PYINSTALLER_RESET_ENVIRONMENT: yeni exe bizim alt işlemimiz gibi değil,
-            # bağımsız yeni bir program olarak açılsın (PyInstaller ≥6.9 kuralı).
-            subprocess.Popen([str(exe)], close_fds=True,
-                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            bagimsiz_baslat(exe)
             self._gonder("kapat")
         except Exception as e:
             if not exe.exists() and eski.exists():
@@ -546,5 +690,7 @@ if __name__ == "__main__":
         uygulama = Uygulama(smoke=sys.argv[i + 1:i + 5])
         uygulama.withdraw()
     else:
-        uygulama = Uygulama()
+        if DONDURULMUS and "--kuruldu" not in sys.argv and kendini_kur():
+            sys.exit(0)  # kurulu kopya açıldı, bu kopya kapanır
+        uygulama = Uygulama(kuruldu="--kuruldu" in sys.argv)
     uygulama.mainloop()

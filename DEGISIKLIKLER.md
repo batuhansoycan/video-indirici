@@ -1,0 +1,15 @@
+# Değişiklikler
+
+Her sürümün "- " ile başlayan maddeleri GitHub Releases açıklamasına konur ve
+programdaki "Yeni sürüm hazır" kartında gösterilir (ilk 4 madde). Kısa ve
+kullanıcının anlayacağı dilde yaz.
+
+## v1.0.2
+- İlk açılışta kendini kurar, masaüstüne ve Başlat menüsüne kısayol ekler
+- Yeni sürüm çıkınca sol altta bildirim kartı çıkar
+
+## v1.0.1
+- Güncellemeden sonra eski sürümün arkada açık kalması düzeltildi
+
+## v1.0.0
+- İlk sürüm: en yüksek kalite MP4, MP3, oynatma listesi

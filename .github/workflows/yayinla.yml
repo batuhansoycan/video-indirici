@@ -22,7 +22,7 @@ jobs:
       - name: Sürüm etiketle uyuşuyor mu?
         shell: bash
         run: |
-          SURUM=$(grep -m1 '^SURUM = ' video_indirici.py | cut -d'"' -f2)
+          SURUM=$(grep -m1 '^SURUM = ' video_indirici.py | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+"' | tr -d '"')
           if [ "v$SURUM" != "$GITHUB_REF_NAME" ]; then
             echo "Koddaki SURUM ($SURUM) ile etiket ($GITHUB_REF_NAME) farklı"; exit 1
           fi
@@ -38,6 +38,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # DEGISIKLIKLER.md'deki "## vX.Y.Z" bölümü sürüm notu olur (programdaki kartta görünür)
+          awk -v b="## $GITHUB_REF_NAME" '$0==b{f=1;next} /^## /{f=0} f' DEGISIKLIKLER.md > notlar.md
+          if ! grep -q '^- ' notlar.md; then
+            echo "DEGISIKLIKLER.md içinde $GITHUB_REF_NAME bölümü yok"; exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" dist/VideoIndirici.exe \
             --title "Video İndirici $GITHUB_REF_NAME" \
-            --generate-notes
+            --notes-file notlar.md
