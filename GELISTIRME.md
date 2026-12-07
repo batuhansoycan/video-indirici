@@ -45,6 +45,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - **v1.0.0:** İlk sürüm. Yeniden başlatma hatası var, kimse indirmeden 1.0.1 çıktı.
 - **v1.0.1:** Güncelleme sonrası yeniden başlatma düzeltildi, MP3 durum yazısı düzeltildi, `--smoke … guncelle` test modu eklendi.
 - **v1.0.2:** Kendini kurma ve kısayol eklendi (kullanıcı iş bilgisayarına kurunca masaüstünde simge olmadığını fark etti). Sol alt güncelleme kartı eklendi. Sürüm notları `DEGISIKLIKLER.md`'den geliyor.
+- **v1.0.3:** İndirilenler'deki eski exe güncellenip kendini kurunca yanında `.old` kalıyordu. Sebep: `kendini_kur()` normal `.old` temizliğinden önce çıkıyordu. Artık `.old` kendini kurma adımında da siliniyor.
 
 ## Kararlar
 - **2026-12-07:**
@@ -79,7 +80,6 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - **2026-12-07, kurulum:** 1.0.1, `%LOCALAPPDATA%\Programs\VideoIndirici` klasörüne kuruldu ve masaüstü kısayolu buna bağlandı. Gerçek ortamda indirme testi ✓
 
 ## Fikirler (sonraki sürüm)
-- **Küçük kusur (v1.0.2):** İndirilenler'deki eski exe güncellenip kendini kurunca orada `VideoIndirici.exe.old` kalıyor. Sebep: `kendini_kur()` `.old` silinmeden çıkıyor. Çözüm: `kendini_kur` içinde de `.old` silinmeli.
 - Kalite seçimi (1080p'ye sınırlama, daha küçük dosya)
 - Altyazı indirme
 - Birden çok linki sıraya alma

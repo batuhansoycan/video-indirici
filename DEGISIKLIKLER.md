@@ -4,6 +4,9 @@ Her sürümün "- " ile başlayan maddeleri GitHub Releases açıklamasına konu
 programdaki "Yeni sürüm hazır" kartında gösterilir (ilk 4 madde). Kısa ve
 kullanıcının anlayacağı dilde yaz.
 
+## v1.0.3
+- Güncelleme sonrası İndirilenler klasöründe kalan eski dosya (.old) artık otomatik siliniyor
+
 ## v1.0.2
 - İlk açılışta kendini kurar, masaüstüne ve Başlat menüsüne kısayol ekler
 - Yeni sürüm çıkınca sol altta bildirim kartı çıkar

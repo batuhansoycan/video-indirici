@@ -32,7 +32,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.2"  # ortam değişkeni sadece test için
+SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.3"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
@@ -195,6 +195,9 @@ def kendini_kur() -> bool:
         if not hedef.exists():  # zaten kuruluysa üzerine yazma; o kendi kendini günceller
             shutil.copy2(sys.executable, hedef)
         kisayollari_olustur(hedef)
+        # Bu exe az önce güncellendiyse yanında eski sürümün .old kopyası durur;
+        # birazdan kapanacağımız için normal temizlik sırası gelmez, burada sil.
+        Path(sys.executable + ".old").unlink(missing_ok=True)
         bagimsiz_baslat(hedef, "--kuruldu")
         return True
     except Exception:
