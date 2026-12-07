@@ -46,6 +46,10 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - **v1.0.1:** Güncelleme sonrası yeniden başlatma düzeltildi, MP3 durum yazısı düzeltildi, `--smoke … guncelle` test modu eklendi.
 - **v1.0.2:** Kendini kurma ve kısayol eklendi (kullanıcı iş bilgisayarına kurunca masaüstünde simge olmadığını fark etti). Sol alt güncelleme kartı eklendi. Sürüm notları `DEGISIKLIKLER.md`'den geliyor.
 - **v1.0.3:** İndirilenler'deki eski exe güncellenip kendini kurunca yanında `.old` kalıyordu. Sebep: `kendini_kur()` normal `.old` temizliğinden önce çıkıyordu. Artık `.old` kendini kurma adımında da siliniyor.
+- **v1.0.4:**
+  - **Hata:** 1.0.2–1.0.3'te güncelleme kartı hiç çıkmıyordu. Sebep: kart genişliğini sabitlemek için son anda `place(width=330)` eklenmişti. CustomTkinter buna `ValueError` veriyor. Hata `_olaylari_isle` içinde yakalanmadığı için döngü yeniden kurulmadı. Sonuç: kart yok, düğme yok, sonraki tüm mesajlar (indirme ilerlemesi dahil) işlenmiyor. Ekran görüntüsü bu değişiklikten ÖNCE alınmıştı, değişiklikten sonra tekrar bakılmadı.
+  - **Düzeltme:** Genişlik başlık etiketine verildi (`CTkLabel(width=300)`). Döngü her mesajı ayrı `try` içinde işliyor. Sağ üst düğme kaldırıldı (kullanıcı istemiyor), "Sonra" sonraki açılışa erteliyor.
+  - **1.0.2/1.0.3 kurtarma:** O sürümler kendini güncelleyemiyor, kullanıcı exe'yi linkten tekrar indirip açmalı. Bunun için `kendini_kur` artık kurulu sürüm daha eskiyse üzerine yazıyor. Kurulu sürüm `surum.txt` dosyasından okunuyor. Dosya yoksa (1.0.2/1.0.3 kurulumu) eski sayılıyor.
 
 ## Kararlar
 - **2026-12-07:**
@@ -62,6 +66,13 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 
 ## Test kaydı (v1.0.3)
 - İndirilenler'deki 1.0.1 → 1.0.3: güncellendi, kendini kurdu, kısayol eklendi, İndirilenler'de `.old` kalmadı ✓ Kurulu exe, release'teki sha256 ile aynı ✓
+
+## Test kaydı (v1.0.4)
+- **Hatanın yeniden üretilmesi:** Gerçek v1.0.2 exe'si kurulu gibi çalıştırıldı. "Yeni sürüm var" satırı yazıldı ama kart çıkmadı (ekran görüntüsü). Python ile hata mesajı yakalandı: `'width' and 'height' arguments must be passed to the constructor…`
+- **`--smoke … kart` modu:** Son derlenen exe'de (yerel ve CI) "KART GORUNUR: 1" + ekran görüntüsü. Kart sol altta, sağ üstte düğme yok ✓
+- **Kurulumu değiştirme:** Kurulum klasöründe gerçek 1.0.2 varken İndirilenler'den 1.0.4 açıldı. Üzerine yazdı, `surum.txt=1.0.4`, kısayol var, `--kuruldu` ile açıldı ✓
+- **Bu bilgisayar:** Kurulu 1.0.1 → 1.0.4. Exe, release'teki sha256 ile aynı ✓
+- **Kural:** Yayından önceki SON derlemeyle görsel kontrol yapılmalı. Arada yapılan "küçük" değişiklik de yeniden test edilmeli.
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
