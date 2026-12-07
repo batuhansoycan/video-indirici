@@ -33,6 +33,10 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 4. GitHub Actions exe'yi derleyip Releases'a koyar (~3 dk). Etiket ile `SURUM` farklıysa iş akışı durur.
 5. Programı kullananlar bir sonraki açılışta "Güncelle" düğmesini görür.
 
+## Sürümler
+- **v1.0.0:** İlk sürüm. Yeniden başlatma hatası var, kimse indirmeden 1.0.1 çıktı.
+- **v1.0.1:** Güncelleme sonrası yeniden başlatma düzeltildi, MP3 durum yazısı düzeltildi, `--smoke … guncelle` test modu eklendi.
+
 ## Kararlar
 - **2026-12-07:**
   - **Yerel masaüstü programı:** VPS'te web arayüzü yerine bu seçildi, çünkü YouTube veri merkezi IP'lerini engelliyor.
@@ -52,6 +56,11 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   - ffmpeg, Deno ve yt-dlp 2026.12.06 otomatik indirildi ✓
   - MP4 birleştirme ✓, MP3 ✓
   - İkinci açılışta hiçbir şey tekrar indirilmedi ✓
+- **2026-12-07, kendi kendini güncelleme:**
+  - **0.9.9 → 1.0.0 (hata):** Exe değişti, ama yeni exe eski işlemin alt işlemi gibi açıldı ve eski işlem arkada asılı kaldı. Sebep: PyInstaller ≥6.9'da kendini yeniden başlatan uygulama `PYINSTALLER_RESET_ENVIRONMENT=1` vermeli. 1.0.1'de düzeltildi.
+  - **1.0.0 → 1.0.1 (düzeltilmiş kodla):** Eski işlem kapandı, yeni sürüm bağımsız açıldı, `.old` silindi. Dosya, release'teki sha256 ile birebir aynı ✓
+  - **Test notu:** PowerShell'de `Start-Process -Wait` alt işlemleri de beklediği için güncelleme testinde asılı kalır. `-PassThru` + `WaitForExit` kullan.
+- **2026-12-07, kurulum:** 1.0.1, `%LOCALAPPDATA%\Programs\VideoIndirici` klasörüne kuruldu ve masaüstü kısayolu buna bağlandı. Gerçek ortamda indirme testi ✓
 
 ## Fikirler (sonraki sürüm)
 - Kalite seçimi (1080p'ye sınırlama, daha küçük dosya)
