@@ -60,6 +60,9 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - Release notu: `DEGISIKLIKLER.md`'den doğru aktarıldı. Windows runner'daki CRLF satır sonları sorun çıkarmadı ✓
 - Gerçek iş bilgisayarı (kullanıcı onayı, 2026-12-07): 1.0.1 → yeşil düğmeyle 1.0.2'ye güncellendi, masaüstü simgesi geldi ✓
 
+## Test kaydı (v1.0.3)
+- İndirilenler'deki 1.0.1 → 1.0.3: güncellendi, kendini kurdu, kısayol eklendi, İndirilenler'de `.old` kalmadı ✓ Kurulu exe, release'teki sha256 ile aynı ✓
+
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
 - Exe imzasız olduğu için SmartScreen uyarısı çıkıyor. PyInstaller exe'lerini bazı antivirüsler yanlışlıkla işaretleyebiliyor.
