@@ -98,6 +98,7 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 ## Test kaydı (v1.0.6)
 - **Defender olayı (2026-12-07 akşam):** Kullanıcı GitHub'dan 1.0.5'i indirirken Windows "virüs algılandı" dedi. Taramada CI'daki 1.0.5 `Trojan:Win32/Wacatac.B!ml` (ml = yapay zekâ tahmini, PyInstaller'da bilinen yanlış alarm). Aynı kodun yerel derlemesi ve 1.0.3/1.0.4 temizdi. Tanımlar güncellenince (1.463.648 → 1.463.653) CI'daki 1.0.5 de temiz çıktı: Microsoft birkaç saatte düzeltti. Taranan 1.0.5 kopyası Defender tarafından silindi.
 - **Seçim simülasyonu (indirmeden, gerçek YouTube verisi):** 4K video: En yüksek 3840×2160 AV1, 1440p/1080p/720p/480p doğru, Uyumlu 1920×1080 avc1, Uyumlu+720p 1280×720 avc1. Dikey Shorts: 1080p → 1080×1920, 720p → 720×1280 ✓
+- **DÜZELTME (2026-12-08):** Aşağıdaki "sağlayıcı önbelleği" yorumu yanlıştı. Sebep büyük ihtimalle bilgisayarda çalışan **GoodbyeDPI** (işlem 2026-12-07 23:00:38'de başlamış, hatalar o saatten sonra başladı; öğlen indirme çalışıyordu). TLS el sıkışmasını parçalayıp sahte paket eklediği için googlevideo sunucuları bozuk cevap veriyor (OpenSSL `INVALID_SESSION_ID`, curl_cffi/BoringSSL `DECODE_ERROR`, Schannel el sıkışma hatası; TLS1.2/1.3, IPv4/IPv6 hepsi). `--impersonate chrome` da işe yaramadı. Kullanıcı kapatıp deneyerek doğrulayacak.
 - **Gerçek indirme yapılamadı:** Bu ağda (ev) YouTube video sunucuları sağlayıcının önbellek düğümlerine (159.146.x.x / 2a02:ff0:…) gidiyor ve TLS el sıkışması hiç kurulamıyor (`SSL: INVALID_SESSION_ID`; curl/Schannel da aynı). Kurulu 1.0.4 ve eski yt-dlp 2026.11.23 de aynı hatayı veriyor, program kaynaklı değil. Vimeo test videosu giriş istiyor.
 - **Arayüz:** ekran görüntüsü (Kalite menüsü + Uyumlu kutusu, Video'nun altında) ✓. `kodek_adi` birim denemesi ✓. Exe dosya bilgileri (Türkçe harfler doğru) ✓, yerel derleme Defender temiz ✓.
 - **CI exe'si (yayındaki, sha256 4334bd9c…, digest ile aynı):** Açıcı kaynaktan derlendi, CI Defender adımı uyarısız geçti (temiz), yerelde tanım 1.463.655 ile temiz ✓. Dosya bilgileri doğru ✓. Gizli açılış testi: program + yt-dlp yüklendi ✓. Gerçek YouTube indirmesi hâlâ ev ağındaki önbellek sorunu yüzünden yapılamadı → **kullanıcının iş bilgisayarında doğrulanacak**.
@@ -110,6 +111,7 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Açık işler:** 1.0.6'nın Microsoft'a yanlış alarm olarak bildirilmesi (kullanıcının Microsoft hesabıyla), sonra pre-release kaldırılıp tekrar latest yapılabilir. Güncelleyicinin yeni exe açılamazsa eskisine dönmesi (1.0.7 fikri). Kalıcı çözüm: kod imzalama (ücretli/başvurulu, karar kullanıcıda).
 
 ## Bilinen durumlar
+- GoodbyeDPI (veya benzeri DPI aşma aracı) açıkken YouTube indirmeleri `SSL: INVALID_SESSION_ID` ile düşüyor. Fikir: hata bu türdense ve goodbyedpi işlemi açıksa programda açıklayıcı mesaj göster.
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
 - Exe imzasız olduğu için SmartScreen uyarısı çıkıyor. PyInstaller exe'lerini bazı antivirüsler yanlışlıkla işaretleyebiliyor.
 - İptal edilen indirmeden `.part` dosyası kalabilir.
