@@ -102,6 +102,13 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Arayüz:** ekran görüntüsü (Kalite menüsü + Uyumlu kutusu, Video'nun altında) ✓. `kodek_adi` birim denemesi ✓. Exe dosya bilgileri (Türkçe harfler doğru) ✓, yerel derleme Defender temiz ✓.
 - **CI exe'si (yayındaki, sha256 4334bd9c…, digest ile aynı):** Açıcı kaynaktan derlendi, CI Defender adımı uyarısız geçti (temiz), yerelde tanım 1.463.655 ile temiz ✓. Dosya bilgileri doğru ✓. Gizli açılış testi: program + yt-dlp yüklendi ✓. Gerçek YouTube indirmesi hâlâ ev ağındaki önbellek sorunu yüzünden yapılamadı → **kullanıcının iş bilgisayarında doğrulanacak**.
 
+## Olay: 1.0.6 Defender karantinası (2026-12-07, 23:52)
+- **Ne oldu:** Kullanıcı kendi bilgisayarında karttan 1.0.4 → 1.0.6 güncelledi. Defender gerçek zamanlı koruma: önce `.new.part`'a (yarım dosya), sonra çalışan 1.0.6'ya `Trojan:Win32/Wacatac.B!ml` dedi, işlemi kapattı, exe'yi karantinaya aldı. Kurulum klasöründe sadece `.old` (1.0.4) kaldı, kısayol boşa çıktı.
+- **Neden yakalanamadı:** `MpCmdRun -Scan` hem CI'da hem yerelde aynı dosyaya "temiz" dedi. Tespit, dosya ilk kez çalışırken bulut yapay zekâsından geliyor ("block at first sight"); komut satırı taraması bunu üretmiyor. Yani CI'daki Defender adımı sadece imza tabanlı tespitleri yakalar. Açıcıyı kaynaktan derlemek ve dosya bilgileri eklemek de yetmedi.
+- **Yapılanlar:** (kullanıcı seçti) v1.0.6 GitHub'da **pre-release** yapıldı (API, git credential token'ı ile; `make_latest=false`). `releases/latest` ve indirme linki tekrar v1.0.5. Bu bilgisayarda `.old` → exe ile 1.0.4 geri kondu.
+- **Benim hatam:** Geri konan 1.0.4'ü denemek için `--smoke x <klasör> guncelle` çalıştırdım; bu mod yeni sürüm varsa GERÇEKTEN günceller → kurulu kopya 1.0.5'e geçti (sha256 a2ab819d…, release ile aynı), pencere açıldı, Defender tepki vermedi. Kural: kurulu kopyada açılış testi için `guncelle` modu KULLANILMAZ; test kopyası + `VIDEO_INDIRICI_KURULUM` kullan.
+- **Açık işler:** 1.0.6'nın Microsoft'a yanlış alarm olarak bildirilmesi (kullanıcının Microsoft hesabıyla), sonra pre-release kaldırılıp tekrar latest yapılabilir. Güncelleyicinin yeni exe açılamazsa eskisine dönmesi (1.0.7 fikri). Kalıcı çözüm: kod imzalama (ücretli/başvurulu, karar kullanıcıda).
+
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
 - Exe imzasız olduğu için SmartScreen uyarısı çıkıyor. PyInstaller exe'lerini bazı antivirüsler yanlışlıkla işaretleyebiliyor.

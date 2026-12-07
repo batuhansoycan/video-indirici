@@ -41,7 +41,8 @@ jobs:
       - name: Exe derle
         run: python -m PyInstaller --noconfirm --clean VideoIndirici.spec
 
-      # Defender virüs derse sürüm yayınlanmaz; böylece kimseye engellenen exe gitmez.
+      # Defender virüs derse sürüm yayınlanmaz. DİKKAT: sadece imza tabanlı tespiti yakalar; bulut
+      # yapay zekâsının çalıştırma anındaki kararını (Wacatac.B!ml) yakalamaz (1.0.6 olayı).
       - name: Windows Defender taraması
         shell: pwsh
         run: |
