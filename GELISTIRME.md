@@ -87,6 +87,7 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Program açıkken kaldır:** "Önce programı kapat" uyarısı çıktı (ekran görüntüsü) ✓
 - **Onay sorusu:** Evet/Hayır penceresi doğru metinle çıktı (ekran görüntüsü) ✓
 - **Kaldırma:** Kurulu exe'den `--kaldir --sessiz`. Kısayol, araç klasörü, ayar klasörü, kayıt anahtarı ve program klasörü silindi, `Programlar Ş` içinde dosya kalmadı ✓ (ilk derlemede program klasörü kalıyordu → DETACHED_PROCESS hatası, düzeltilip yeniden derlendi ve tekrar test edildi)
+- **CI exe'si (yayındaki, sha256 a2ab819d…, release digest ile aynı):** Kurulum → kayıt (1.0.5) → açıkken kaldır uyarısı → kaldırma, hepsi tekrar yapıldı, hiçbir şey kalmadı ✓
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
