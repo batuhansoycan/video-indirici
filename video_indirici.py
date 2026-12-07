@@ -1,0 +1,539 @@
+"""
+Video İndirici — yt-dlp + ffmpeg ile en yüksek kalitede video/ses indirir.
+
+Açılış akışı (arka planda, düğme "Hazırlanıyor…" yazarken):
+  1. ffmpeg ve deno aranır (PATH, winget, kendi araç klasörü). Yoksa resmi
+     kaynaklarından bir kereliğine indirilir.
+  2. yt-dlp'nin resmi tek dosyalık sürümü (zip) araç klasörüne indirilir ya da
+     yenisi varsa güncellenir, sonra oradan içe aktarılır. Böylece exe yeniden
+     derlenmeden yt-dlp hep güncel kalır.
+  3. GitHub'da programın yeni sürümü var mı diye bakılır; varsa
+     "Güncelle" düğmesi çıkar, tıklanınca exe kendini değiştirir.
+
+İndirme: en iyi görüntü + en iyi ses ayrı indirilir, ffmpeg tek MP4'te birleştirir.
+"""
+
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
+import zipfile
+from pathlib import Path
+from tkinter import filedialog
+
+import customtkinter as ctk
+
+SURUM = "1.0.0"
+REPO = "batuhansoycan/video-indirici"
+APP_ADI = "Video İndirici"
+EXE_ADI = "VideoIndirici.exe"
+
+DONDURULMUS = getattr(sys, "frozen", False)  # PyInstaller exe'si mi?
+YEREL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
+ARAC_KLASORU = Path(os.environ.get("VIDEO_INDIRICI_ARAC", YEREL / "VideoIndirici"))
+SISTEM_ARACLARI = os.environ.get("VIDEO_INDIRICI_TEMIZ") != "1"  # test: sistemdekileri yok say
+AYAR_DOSYASI = Path(os.environ.get("APPDATA", Path.home())) / "video-indirici" / "ayarlar.json"
+WINGET_PAKETLER = YEREL / "Microsoft" / "WinGet" / "Packages"
+PENCERESIZ = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+
+KAYNAK = {
+    # yt-dlp ekibinin yt-dlp için derlediği ffmpeg
+    "ffmpeg": "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+    "deno": "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
+    "yt-dlp": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
+}
+
+
+# ---------------------------------------------------------------- yardımcılar
+
+def http_istek(url: str, zaman_asimi=20):
+    return urllib.request.urlopen(
+        urllib.request.Request(url, headers={"User-Agent": "video-indirici"}), timeout=zaman_asimi)
+
+
+def dosya_indir(url: str, hedef: Path, ilerleme=None) -> None:
+    """URL'yi önce .part dosyasına indirir, bitince yerine taşır (yarım dosya kalmaz)."""
+    gecici = hedef.with_name(hedef.name + ".part")
+    with http_istek(url, 60) as r, open(gecici, "wb") as f:
+        toplam = int(r.headers.get("Content-Length") or 0)
+        inen = 0
+        while parca := r.read(1024 * 256):
+            f.write(parca)
+            inen += len(parca)
+            if ilerleme and toplam:
+                ilerleme(inen / toplam)
+    os.replace(gecici, hedef)
+
+
+def github_son_surum(repo: str) -> dict | None:
+    try:
+        with http_istek(f"https://api.github.com/repos/{repo}/releases/latest", 10) as r:
+            return json.load(r)
+    except Exception:
+        return None
+
+
+def surum_sayi(s: str) -> tuple:
+    try:
+        return tuple(int(x) for x in s.lstrip("v").split("."))
+    except ValueError:
+        return (0,)
+
+
+def arac_bul(ad: str) -> str | None:
+    """ffmpeg/deno: önce kendi klasörümüz, sonra PATH ve winget."""
+    kendi = ARAC_KLASORU / f"{ad}.exe"
+    if kendi.exists():
+        return str(kendi)
+    if not SISTEM_ARACLARI:
+        return None
+    yol = shutil.which(ad)
+    if yol:
+        return yol
+    if WINGET_PAKETLER.exists():
+        for aday in WINGET_PAKETLER.rglob(f"{ad}.exe"):
+            return str(aday)
+    return None
+
+
+def zipten_cikar(zip_yolu: Path, adlar: list[str], hedef_klasor: Path) -> None:
+    """Zip içinden sadece istenen exe'leri (klasör yapısını atarak) çıkarır."""
+    with zipfile.ZipFile(zip_yolu) as z:
+        for uye in z.namelist():
+            ad = uye.rsplit("/", 1)[-1]
+            if ad in adlar:
+                with z.open(uye) as kaynak, open(hedef_klasor / ad, "wb") as hedef:
+                    shutil.copyfileobj(kaynak, hedef)
+
+
+def ayar_oku() -> dict:
+    try:
+        return json.loads(AYAR_DOSYASI.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def ayar_yaz(ayar: dict) -> None:
+    try:
+        AYAR_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
+        AYAR_DOSYASI.write_text(json.dumps(ayar, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def boyut_yaz(b) -> str:
+    if not b:
+        return "?"
+    for birim in ("B", "KB", "MB", "GB"):
+        if b < 1024:
+            return f"{b:.1f} {birim}"
+        b /= 1024
+    return f"{b:.1f} TB"
+
+
+class Iptal(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- uygulama
+
+class Uygulama(ctk.CTk):
+    def __init__(self, smoke: list | None = None):
+        super().__init__()
+        # Test modu: --smoke <link> <klasör> <bicim> <kayıt dosyası> → pencere gizli, indir, kapan
+        self.smoke = smoke
+        self.smoke_kayit = smoke[3] if smoke else None
+        ctk.set_appearance_mode("system")
+        self.title(f"{APP_ADI} {SURUM}")
+        self.geometry("620x500")
+        self.minsize(560, 470)
+        try:  # exe içinde dosyalar geçici klasöre (_MEIPASS) açılır
+            self.iconbitmap(str(Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "simge.ico"))
+        except Exception:
+            pass
+
+        self.ayar = ayar_oku()
+        self.klasor = self.ayar.get("klasor") or str(Path.home() / "Downloads")
+        self.olaylar: queue.Queue = queue.Queue()  # iş parçacığından arayüze mesajlar
+        self.iptal_istendi = False
+        self.indiriyor = False
+        self.hazir = False
+        self.araclar: dict = {}
+        self.yeni_surum: dict | None = None
+
+        self._arayuz_kur()
+        self.after(100, self._olaylari_isle)
+        threading.Thread(target=self._hazirla, daemon=True).start()
+
+    # ---- arayüz
+    def _arayuz_kur(self):
+        p = {"padx": 18}
+        ust = ctk.CTkFrame(self, fg_color="transparent")
+        ust.pack(fill="x", pady=(16, 8), **p)
+        ctk.CTkLabel(ust, text=APP_ADI, font=ctk.CTkFont(size=20, weight="bold")).pack(side="left")
+        self.guncelle_btn = ctk.CTkButton(ust, text="", width=10, fg_color="#2e7d32", hover_color="#1b5e20",
+                                          command=self._program_guncelle)  # yeni sürüm varsa görünür
+
+        satir = ctk.CTkFrame(self, fg_color="transparent")
+        satir.pack(fill="x", **p)
+        self.link = ctk.CTkEntry(satir, placeholder_text="Video veya oynatma listesi linkini yapıştır")
+        self.link.pack(side="left", fill="x", expand=True)
+        self.link.bind("<Return>", lambda e: self.indir())
+        ctk.CTkButton(satir, text="Yapıştır", width=80, command=self._yapistir).pack(side="left", padx=(8, 0))
+
+        secim = ctk.CTkFrame(self, fg_color="transparent")
+        secim.pack(fill="x", pady=(14, 0), **p)
+        self.bicim = ctk.StringVar(value=self.ayar.get("bicim", "video"))
+        ctk.CTkRadioButton(secim, text="Video – en yüksek kalite (MP4)", variable=self.bicim, value="video").pack(anchor="w")
+        ctk.CTkRadioButton(secim, text="Sadece ses (MP3)", variable=self.bicim, value="ses").pack(anchor="w", pady=(6, 0))
+        self.liste = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(secim, text="Link bir oynatma listesindeyse listenin tamamını indir", variable=self.liste).pack(anchor="w", pady=(10, 0))
+
+        kl = ctk.CTkFrame(self, fg_color="transparent")
+        kl.pack(fill="x", pady=(14, 0), **p)
+        ctk.CTkLabel(kl, text="Klasör:").pack(side="left")
+        self.klasor_etiket = ctk.CTkLabel(kl, text=self.klasor, anchor="w")
+        self.klasor_etiket.pack(side="left", fill="x", expand=True, padx=8)
+        ctk.CTkButton(kl, text="Aç", width=50, command=self._klasoru_ac).pack(side="right")
+        ctk.CTkButton(kl, text="Değiştir", width=80, command=self._klasor_sec).pack(side="right", padx=(0, 6))
+
+        dugmeler = ctk.CTkFrame(self, fg_color="transparent")
+        dugmeler.pack(fill="x", pady=(16, 0), **p)
+        self.indir_btn = ctk.CTkButton(dugmeler, text="Hazırlanıyor…", height=40, state="disabled",
+                                       font=ctk.CTkFont(size=15, weight="bold"), command=self.indir)
+        self.indir_btn.pack(side="left", fill="x", expand=True)
+        self.iptal_btn = ctk.CTkButton(dugmeler, text="İptal", width=80, height=40, state="disabled",
+                                       fg_color="gray40", hover_color="gray30", command=self._iptal)
+        self.iptal_btn.pack(side="left", padx=(8, 0))
+
+        self.cubuk = ctk.CTkProgressBar(self)
+        self.cubuk.set(0)
+        self.cubuk.pack(fill="x", pady=(14, 4), **p)
+        self.durum = ctk.CTkLabel(self, text="", anchor="w")
+        self.durum.pack(fill="x", **p)
+
+        self.kayit = ctk.CTkTextbox(self, height=90, font=ctk.CTkFont(size=12))
+        self.kayit.pack(fill="both", expand=True, pady=(6, 16), **p)
+        self.kayit.configure(state="disabled")
+
+    def _yaz(self, metin: str):
+        self.kayit.configure(state="normal")
+        self.kayit.insert("end", metin + "\n")
+        self.kayit.see("end")
+        self.kayit.configure(state="disabled")
+
+    def _yapistir(self):
+        try:
+            self.link.delete(0, "end")
+            self.link.insert(0, self.clipboard_get().strip())
+        except Exception:
+            pass
+
+    def _klasor_sec(self):
+        yeni = filedialog.askdirectory(initialdir=self.klasor)
+        if yeni:
+            self.klasor = yeni
+            self.klasor_etiket.configure(text=yeni)
+            self.ayar["klasor"] = yeni
+            ayar_yaz(self.ayar)
+
+    def _klasoru_ac(self):
+        Path(self.klasor).mkdir(parents=True, exist_ok=True)
+        os.startfile(self.klasor)
+
+    def _iptal(self):
+        self.iptal_istendi = True
+        self.durum.configure(text="İptal ediliyor…")
+
+    # ---- iş parçacığı -> arayüz
+    def _olaylari_isle(self):
+        try:
+            while True:
+                tur, veri = self.olaylar.get_nowait()
+                if tur == "kayit":
+                    self._yaz(veri)
+                elif tur == "durum":
+                    self.durum.configure(text=veri)
+                elif tur == "oran":
+                    self.cubuk.set(veri)
+                elif tur == "hazir":
+                    self.hazir = True
+                    self.indir_btn.configure(text="İNDİR", state="normal")
+                    if self.smoke:
+                        self.link.insert(0, self.smoke[0])
+                        self.klasor = self.smoke[1]
+                        self.bicim.set(self.smoke[2])
+                        self.indir()
+                elif tur == "bitti":
+                    self.indiriyor = False
+                    self.indir_btn.configure(text="İNDİR", state="normal")
+                    self.iptal_btn.configure(state="disabled")
+                    if self.smoke:
+                        self.destroy()
+                        return
+                elif tur == "yeni_surum":
+                    self.guncelle_btn.configure(text=f"Yeni sürüm {veri} – Güncelle")
+                    self.guncelle_btn.pack(side="right")
+                elif tur == "kapat":
+                    self.destroy()
+        except queue.Empty:
+            pass
+        self.after(100, self._olaylari_isle)
+
+    def _gonder(self, tur, veri=None):
+        self.olaylar.put((tur, veri))
+        if self.smoke_kayit and tur in ("kayit", "durum", "hazir", "bitti"):
+            with open(self.smoke_kayit, "a", encoding="utf-8") as f:
+                f.write(f"[{tur}] {veri or ''}\n")
+
+    def _oran_gonder(self, metin):
+        def f(oran):
+            self._gonder("oran", oran)
+            self._gonder("durum", f"{metin} %{oran * 100:.0f}")
+        return f
+
+    # ---- açılış hazırlığı
+    def _hazirla(self):
+        ARAC_KLASORU.mkdir(parents=True, exist_ok=True)
+        self._eski_exe_sil()
+        self._araclari_kur()
+        if not self._ytdlp_hazirla():
+            return
+        self._gonder("oran", 0)
+        self._gonder("durum", "Hazır. Linki yapıştırıp İNDİR'e bas.")
+        self._gonder("hazir")
+        self._program_surum_kontrol()
+
+    def _araclari_kur(self):
+        for ad, exeler in (("ffmpeg", ["ffmpeg.exe", "ffprobe.exe"]), ("deno", ["deno.exe"])):
+            yol = arac_bul(ad)
+            if not yol:
+                self._gonder("kayit", f"{ad} bulunamadı, bir kereliğine indiriliyor…")
+                zip_yolu = ARAC_KLASORU / f"{ad}.zip"
+                try:
+                    dosya_indir(KAYNAK[ad], zip_yolu, self._oran_gonder(f"{ad} indiriliyor (ilk açılış)…"))
+                    self._gonder("durum", f"{ad} çıkarılıyor…")
+                    zipten_cikar(zip_yolu, exeler, ARAC_KLASORU)
+                    yol = arac_bul(ad)
+                    self._gonder("kayit", f"{ad} kuruldu.")
+                except Exception as e:
+                    self._gonder("kayit", f"UYARI: {ad} indirilemedi: {e}")
+                finally:
+                    zip_yolu.unlink(missing_ok=True)
+            self.araclar[ad] = yol
+            if yol:  # yt-dlp deno'yu PATH'te arar
+                klasor = str(Path(yol).parent)
+                if klasor not in os.environ["PATH"]:
+                    os.environ["PATH"] = klasor + os.pathsep + os.environ["PATH"]
+        if not self.araclar.get("ffmpeg"):
+            self._gonder("kayit", "UYARI: ffmpeg yok – en yüksek kalite birleştirilemez.")
+        if not self.araclar.get("deno"):
+            self._gonder("kayit", "UYARI: deno yok – YouTube bazı kaliteleri vermeyebilir.")
+
+    def _ytdlp_hazirla(self) -> bool:
+        zip_yolu = ARAC_KLASORU / "yt-dlp.zip"
+        surum_dosyasi = ARAC_KLASORU / "yt-dlp.surum"
+        mevcut = surum_dosyasi.read_text().strip() if surum_dosyasi.exists() and zip_yolu.exists() else None
+
+        self._gonder("durum", "yt-dlp güncellemesi kontrol ediliyor…")
+        son = github_son_surum("yt-dlp/yt-dlp")
+        son_etiket = son.get("tag_name") if son else None
+        if son_etiket and son_etiket != mevcut:
+            try:
+                dosya_indir(KAYNAK["yt-dlp"], zip_yolu, self._oran_gonder("yt-dlp indiriliyor…"))
+                surum_dosyasi.write_text(son_etiket)
+                mevcut = son_etiket
+            except Exception as e:
+                self._gonder("kayit", f"yt-dlp güncellenemedi (internet?): {e}")
+
+        if zip_yolu.exists():
+            sys.path.insert(0, str(zip_yolu))  # yüklü olan yerine bu kullanılsın
+        try:
+            import yt_dlp
+            kaynak = "güncel tek dosya" if zip_yolu.exists() else "bilgisayardaki kurulum"
+            self._gonder("kayit", f"Program {SURUM} · yt-dlp {yt_dlp.version.__version__} ({kaynak})")
+            return True
+        except Exception as e:
+            self._gonder("kayit", f"HATA: yt-dlp yüklenemedi: {e}")
+            self._gonder("durum", "yt-dlp yok – internet bağlantısını kontrol edip programı yeniden aç.")
+            if self.smoke:
+                self._gonder("bitti")
+            return False
+
+    # ---- programın kendi güncellemesi
+    def _eski_exe_sil(self):
+        if DONDURULMUS:
+            Path(sys.executable + ".old").unlink(missing_ok=True)
+
+    def _program_surum_kontrol(self):
+        son = github_son_surum(REPO)
+        if not son or surum_sayi(son.get("tag_name", "")) <= surum_sayi(SURUM):
+            return
+        varlik = next((a for a in son.get("assets", []) if a["name"] == EXE_ADI), None)
+        if not varlik:
+            return
+        self.yeni_surum = {"etiket": son["tag_name"], "url": varlik["browser_download_url"]}
+        self._gonder("kayit", f"Yeni sürüm var: {son['tag_name']} (şu an {SURUM}).")
+        self._gonder("yeni_surum", son["tag_name"])
+
+    def _program_guncelle(self):
+        if not self.yeni_surum or self.indiriyor:
+            return
+        if not DONDURULMUS:
+            self._yaz("Güncelleme sadece exe sürümünde çalışır (şu an Python ile açık).")
+            return
+        self.guncelle_btn.configure(state="disabled", text="Güncelleniyor…")
+        self.indir_btn.configure(state="disabled")
+        threading.Thread(target=self._program_guncelle_is, daemon=True).start()
+
+    def _program_guncelle_is(self):
+        exe = Path(sys.executable)
+        yeni = exe.with_name(exe.name + ".new")
+        eski = exe.with_name(exe.name + ".old")
+        try:
+            dosya_indir(self.yeni_surum["url"], yeni, self._oran_gonder("Yeni sürüm indiriliyor…"))
+            # Windows çalışan exe'nin üzerine yazdırmaz ama adını değiştirtir:
+            eski.unlink(missing_ok=True)
+            os.replace(exe, eski)
+            os.replace(yeni, exe)
+            subprocess.Popen([str(exe)], close_fds=True)
+            self._gonder("kapat")
+        except Exception as e:
+            if not exe.exists() and eski.exists():
+                os.replace(eski, exe)  # yarıda kaldıysa eskisini geri koy
+            self._gonder("kayit", f"Güncelleme başarısız: {e}")
+            self._gonder("durum", "Güncelleme yapılamadı – GitHub'dan elle indirebilirsin.")
+
+    # ---- indirme
+    def indir(self):
+        url = self.link.get().strip()
+        if not self.hazir or self.indiriyor:
+            return
+        if not url.startswith("http"):
+            self.durum.configure(text="Geçerli bir link yapıştır (http… ile başlamalı).")
+            return
+        self.ayar["bicim"] = self.bicim.get()
+        ayar_yaz(self.ayar)
+        self.indiriyor = True
+        self.iptal_istendi = False
+        self.indir_btn.configure(text="İndiriliyor…", state="disabled")
+        self.iptal_btn.configure(state="normal")
+        self.cubuk.set(0)
+        threading.Thread(target=self._indir_is, args=(url, self.bicim.get(), self.liste.get(), self.klasor),
+                         daemon=True).start()
+
+    def _secenekler(self, bicim: str, liste: bool, klasor: str) -> dict:
+        if liste:
+            sablon = "%(playlist_title)s/%(playlist_index)03d - %(title)s.%(ext)s"
+        else:
+            sablon = "%(title)s [%(height)sp].%(ext)s" if bicim == "video" else "%(title)s.%(ext)s"
+
+        uygulama = self
+
+        class Gunluk:  # yt-dlp mesajlarını kayıt kutusuna yönlendirir
+            def debug(self, m):
+                if m.startswith("[download] Destination") or m.startswith("[Merger]"):
+                    uygulama._gonder("kayit", m)
+
+            def info(self, m):
+                pass
+
+            def warning(self, m):
+                uygulama._gonder("kayit", "Uyarı: " + m)
+
+            def error(self, m):
+                uygulama._gonder("kayit", m)
+
+        s = {
+            "paths": {"home": klasor},
+            "outtmpl": sablon,
+            "noplaylist": not liste,
+            "ignoreerrors": "only_download" if liste else False,
+            "windowsfilenames": True,
+            "progress_hooks": [self._ilerleme],
+            "postprocessor_hooks": [self._islem],
+            "logger": Gunluk(),
+            "noprogress": True,
+        }
+        if self.araclar.get("ffmpeg"):
+            s["ffmpeg_location"] = str(Path(self.araclar["ffmpeg"]).parent)
+
+        if bicim == "video":
+            # En iyi görüntü + en iyi ses. Ses olarak AAC (m4a) tercih edilir ki
+            # MP4 her oynatıcıda sesli açılsın; yoksa herhangi en iyi ses.
+            s["format"] = "bv*+ba[ext=m4a]/bv*+ba/b"
+            s["merge_output_format"] = "mp4"
+        else:
+            s["format"] = "ba/b"
+            s["postprocessors"] = [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"},
+                {"key": "FFmpegMetadata"},
+            ]
+        return s
+
+    def _ilerleme(self, d):
+        if self.iptal_istendi:
+            raise Iptal()
+        if d["status"] == "downloading":
+            toplam = d.get("total_bytes") or d.get("total_bytes_estimate")
+            inen = d.get("downloaded_bytes", 0)
+            bilgi = d.get("info_dict", {})
+            parca = "görüntü" if bilgi.get("vcodec", "none") != "none" else "ses"
+            kalite = f"{bilgi['height']}p" if bilgi.get("height") else bilgi.get("format_note", "")
+            hiz = boyut_yaz(d.get("speed")) + "/s" if d.get("speed") else ""
+            if toplam:
+                self._gonder("oran", inen / toplam)
+                yuzde = f"%{inen / toplam * 100:.0f}"
+            else:
+                yuzde = boyut_yaz(inen)
+            self._gonder("durum", f"İndiriliyor ({parca} {kalite}) {yuzde} · {boyut_yaz(toplam)} · {hiz}")
+        elif d["status"] == "finished":
+            self._gonder("oran", 1)
+
+    def _islem(self, d):
+        if d["status"] == "started":
+            ad = {"Merger": "Görüntü ve ses birleştiriliyor…",
+                  "ExtractAudio": "MP3'e dönüştürülüyor…",
+                  "FFmpegExtractAudio": "MP3'e dönüştürülüyor…"}.get(d.get("postprocessor"))
+            if ad:  # dosya taşıma gibi küçük adımlarda durum satırı değişmesin
+                self._gonder("durum", ad)
+
+    def _indir_is(self, url, bicim, liste, klasor):
+        import yt_dlp
+        try:
+            with yt_dlp.YoutubeDL(self._secenekler(bicim, liste, klasor)) as ydl:
+                bilgi = ydl.extract_info(url, download=True)
+            if bilgi and bilgi.get("_type") == "playlist":
+                adet = len([e for e in bilgi.get("entries") or [] if e])
+                self._gonder("kayit", f"✓ Liste bitti: {bilgi.get('title')} ({adet} öğe)")
+            elif bilgi:
+                ayrinti = f"{bilgi.get('height')}p" if bicim == "video" and bilgi.get("height") else "MP3"
+                self._gonder("kayit", f"✓ İndirildi: {bilgi.get('title')} ({ayrinti})")
+            self._gonder("durum", "Tamamlandı. Dosya klasörde – 'Aç' ile görebilirsin.")
+        except Iptal:
+            self._gonder("durum", "İptal edildi.")
+            self._gonder("kayit", "İndirme iptal edildi (yarım dosyalar klasörde .part olarak kalabilir).")
+        except Exception as e:
+            if "Iptal" in repr(e):
+                self._gonder("durum", "İptal edildi.")
+            else:
+                self._gonder("durum", "Hata oluştu – ayrıntı aşağıda.")
+                self._gonder("kayit", f"HATA: {e}")
+        finally:
+            self._gonder("oran", 0 if self.iptal_istendi else 1)
+            self._gonder("bitti")
+
+
+if __name__ == "__main__":
+    if "--smoke" in sys.argv:
+        i = sys.argv.index("--smoke")
+        uygulama = Uygulama(smoke=sys.argv[i + 1:i + 5])
+        uygulama.withdraw()
+    else:
+        uygulama = Uygulama()
+    uygulama.mainloop()

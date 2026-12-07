@@ -1,0 +1,43 @@
+# Yeni sürüm etiketi (ör. v1.0.1) gönderilince exe'yi derler ve GitHub Releases'a koyar.
+# Programdaki "Güncelle" düğmesi bu sayfadaki son sürüme bakar.
+name: Exe derle ve yayınla
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  derle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Sürüm etiketle uyuşuyor mu?
+        shell: bash
+        run: |
+          SURUM=$(grep -m1 '^SURUM = ' video_indirici.py | cut -d'"' -f2)
+          if [ "v$SURUM" != "$GITHUB_REF_NAME" ]; then
+            echo "Koddaki SURUM ($SURUM) ile etiket ($GITHUB_REF_NAME) farklı"; exit 1
+          fi
+
+      - name: Gereksinimler
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Exe derle
+        run: python -m PyInstaller --noconfirm --clean VideoIndirici.spec
+
+      - name: Release oluştur
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/VideoIndirici.exe \
+            --title "Video İndirici $GITHUB_REF_NAME" \
+            --generate-notes
