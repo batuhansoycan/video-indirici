@@ -100,6 +100,7 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Seçim simülasyonu (indirmeden, gerçek YouTube verisi):** 4K video: En yüksek 3840×2160 AV1, 1440p/1080p/720p/480p doğru, Uyumlu 1920×1080 avc1, Uyumlu+720p 1280×720 avc1. Dikey Shorts: 1080p → 1080×1920, 720p → 720×1280 ✓
 - **Gerçek indirme yapılamadı:** Bu ağda (ev) YouTube video sunucuları sağlayıcının önbellek düğümlerine (159.146.x.x / 2a02:ff0:…) gidiyor ve TLS el sıkışması hiç kurulamıyor (`SSL: INVALID_SESSION_ID`; curl/Schannel da aynı). Kurulu 1.0.4 ve eski yt-dlp 2026.11.23 de aynı hatayı veriyor, program kaynaklı değil. Vimeo test videosu giriş istiyor.
 - **Arayüz:** ekran görüntüsü (Kalite menüsü + Uyumlu kutusu, Video'nun altında) ✓. `kodek_adi` birim denemesi ✓. Exe dosya bilgileri (Türkçe harfler doğru) ✓, yerel derleme Defender temiz ✓.
+- **CI exe'si (yayındaki, sha256 4334bd9c…, digest ile aynı):** Açıcı kaynaktan derlendi, CI Defender adımı uyarısız geçti (temiz), yerelde tanım 1.463.655 ile temiz ✓. Dosya bilgileri doğru ✓. Gizli açılış testi: program + yt-dlp yüklendi ✓. Gerçek YouTube indirmesi hâlâ ev ağındaki önbellek sorunu yüzünden yapılamadı → **kullanıcının iş bilgisayarında doğrulanacak**.
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
