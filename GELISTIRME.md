@@ -35,7 +35,11 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   3. `.new` dosyası asıl adı alır, yeni exe başlatılır.
   4. Bir sonraki açılışta `.old` silinir.
 - **Ses formatı:** Format kuralı `bv*+ba[ext=m4a]/bv*+ba/b`. AAC ses tercih edilir ki MP4 her oynatıcıda sesli açılsın.
-- **Test modu:** `VideoIndirici.exe --smoke <link> <klasör> video|ses <kayıt.txt>` pencereyi gizler, indirir, kapanır.
+- **Kalite seçimi (v1.0.6+):** Format kuralı aynı kalıyor, `format_sort` (yt-dlp `-S`) ekleniyor. Sıralama formatları silmez, öncelik verir:
+  - `res:1080` → 1080p'yi aşmayan en büyük; hiç yoksa en küçük. `res` kısa kenar olduğu için dikey video (1080×1920) 1080p sayılır. `height<=1080` filtresi olsaydı dikeyde 608×1080 inerdi (simülasyonla görüldü).
+  - Uyumlu → `vcodec:h264` listenin başına konur: önce H.264. YouTube H.264'ü en fazla 1080p veriyor, bu yüzden "Uyumlu" + "En yüksek" = 1080p H.264.
+  - Seçim `ayarlar.json`'da (`kalite`, `uyumlu`). Ses seçiliyken menü kapalı. Bitince kayıtta "1080p · H.264" (kısa kenar + `kodek_adi`).
+- **Test modu:** `VideoIndirici.exe --smoke <link> <klasör> video|ses <kayıt.txt>` pencereyi gizler, indirir, kapanır. Biçim `video:720:h264` gibi verilebilir (kalite + uyumlu). Test modu ayarları kaydetmez.
   - Ortam değişkenleri: `VIDEO_INDIRICI_TEMIZ=1` sistemdeki araçları yok sayar, `VIDEO_INDIRICI_ARAC=<klasör>` ayrı bir araç klasörü kullanır.
 
 ## Yeni sürüm yayınlama
@@ -55,6 +59,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   - **Düzeltme:** Genişlik başlık etiketine verildi (`CTkLabel(width=300)`). Döngü her mesajı ayrı `try` içinde işliyor. Sağ üst düğme kaldırıldı (kullanıcı istemiyor), "Sonra" sonraki açılışa erteliyor.
   - **1.0.2/1.0.3 kurtarma:** O sürümler kendini güncelleyemiyor, kullanıcı exe'yi linkten tekrar indirip açmalı. Bunun için `kendini_kur` artık kurulu sürüm daha eskiyse üzerine yazıyor. Kurulu sürüm `surum.txt` dosyasından okunuyor. Dosya yoksa (1.0.2/1.0.3 kurulumu) eski sayılıyor.
 
+- **v1.0.6:** Kalite seçimi + Uyumlu (H.264). Defender yanlış alarmına karşı: exe'ye dosya bilgileri (spec'te `VSVersionInfo`, sürüm SURUM'dan okunur), CI'da açıcı kaynaktan derleniyor (`PYINSTALLER_COMPILE_BOOTLOADER=1`, `--no-binary=pyinstaller`), yayından önce Defender taraması (virüs derse release oluşmaz).
 - **v1.0.5:** "Program ekle veya kaldır" listesine kayıt ve `--kaldir` ile kaldırma eklendi (kullanıcı listede görmediğini sordu).
 
 ## Kararlar
@@ -89,6 +94,12 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Kaldırma:** Kurulu exe'den `--kaldir --sessiz`. Kısayol, araç klasörü, ayar klasörü, kayıt anahtarı ve program klasörü silindi, `Programlar Ş` içinde dosya kalmadı ✓ (ilk derlemede program klasörü kalıyordu → DETACHED_PROCESS hatası, düzeltilip yeniden derlendi ve tekrar test edildi)
 - **CI exe'si (yayındaki, sha256 a2ab819d…, release digest ile aynı):** Kurulum → kayıt (1.0.5) → açıkken kaldır uyarısı → kaldırma, hepsi tekrar yapıldı, hiçbir şey kalmadı ✓
 - **Gerçek iş bilgisayarı (kullanıcı onayı, 2026-12-07):** 1.0.4 → sol alt kartla 1.0.5'e güncellendi (kartın gerçek bilgisayardaki ilk denemesi), Program ekle veya kaldır listesinde göründü ✓
+
+## Test kaydı (v1.0.6)
+- **Defender olayı (2026-12-07 akşam):** Kullanıcı GitHub'dan 1.0.5'i indirirken Windows "virüs algılandı" dedi. Taramada CI'daki 1.0.5 `Trojan:Win32/Wacatac.B!ml` (ml = yapay zekâ tahmini, PyInstaller'da bilinen yanlış alarm). Aynı kodun yerel derlemesi ve 1.0.3/1.0.4 temizdi. Tanımlar güncellenince (1.463.648 → 1.463.653) CI'daki 1.0.5 de temiz çıktı: Microsoft birkaç saatte düzeltti. Taranan 1.0.5 kopyası Defender tarafından silindi.
+- **Seçim simülasyonu (indirmeden, gerçek YouTube verisi):** 4K video: En yüksek 3840×2160 AV1, 1440p/1080p/720p/480p doğru, Uyumlu 1920×1080 avc1, Uyumlu+720p 1280×720 avc1. Dikey Shorts: 1080p → 1080×1920, 720p → 720×1280 ✓
+- **Gerçek indirme yapılamadı:** Bu ağda (ev) YouTube video sunucuları sağlayıcının önbellek düğümlerine (159.146.x.x / 2a02:ff0:…) gidiyor ve TLS el sıkışması hiç kurulamıyor (`SSL: INVALID_SESSION_ID`; curl/Schannel da aynı). Kurulu 1.0.4 ve eski yt-dlp 2026.11.23 de aynı hatayı veriyor, program kaynaklı değil. Vimeo test videosu giriş istiyor.
+- **Arayüz:** ekran görüntüsü (Kalite menüsü + Uyumlu kutusu, Video'nun altında) ✓. `kodek_adi` birim denemesi ✓. Exe dosya bilgileri (Türkçe harfler doğru) ✓, yerel derleme Defender temiz ✓.
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.

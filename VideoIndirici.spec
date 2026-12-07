@@ -31,6 +31,31 @@ a = Analysis(
 a.pure = [m for m in a.pure if not m[0].split(".")[0] in ("yt_dlp", "yt_dlp_ejs")]
 a.datas = [d for d in a.datas if not d[0].replace("\\", "/").startswith(("yt_dlp/", "yt_dlp_ejs/"))]
 
+# Dosya bilgileri (sağ tık → Özellikler → Ayrıntılar). Bilgisi boş exe'ler antivirüslerin
+# yapay zekâ tahmininde daha şüpheli sayılıyor. Sürüm video_indirici.py'deki SURUM'dan okunur.
+import re
+from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct,
+                                                 StringTable, VarFileInfo, VarStruct, VSVersionInfo)
+
+surum = re.search(r'^SURUM = .*?"(\d+\.\d+\.\d+)"', open("video_indirici.py", encoding="utf-8").read(), re.M).group(1)
+sayilar = tuple(int(x) for x in surum.split(".")) + (0,)
+bilgi = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=sayilar, prodvers=sayilar),
+    kids=[
+        StringFileInfo([StringTable("041F04B0", [  # Türkçe, Unicode
+            StringStruct("CompanyName", "batuhansoycan"),
+            StringStruct("FileDescription", "Video İndirici"),
+            StringStruct("FileVersion", surum),
+            StringStruct("InternalName", "VideoIndirici"),
+            StringStruct("LegalCopyright", "MIT Lisansı - github.com/batuhansoycan/video-indirici"),
+            StringStruct("OriginalFilename", "VideoIndirici.exe"),
+            StringStruct("ProductName", "Video İndirici"),
+            StringStruct("ProductVersion", surum),
+        ])]),
+        VarFileInfo([VarStruct("Translation", [0x041F, 1200])]),
+    ],
+)
+
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
@@ -39,6 +64,7 @@ exe = EXE(
     a.datas,
     name="VideoIndirici",
     icon="simge.ico",
+    version=bilgi,
     console=False,
     upx=False,
 )

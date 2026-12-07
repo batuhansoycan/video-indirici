@@ -4,6 +4,12 @@ Her sürümün "- " ile başlayan maddeleri GitHub Releases açıklamasına konu
 programdaki "Yeni sürüm hazır" kartında gösterilir (ilk 4 madde). Kısa ve
 kullanıcının anlayacağı dilde yaz.
 
+## v1.0.6
+- Kalite seçimi: En yüksek, 1440p, 1080p, 720p veya 480p (seçimin hatırlanır)
+- "Uyumlu (H.264)" seçeneği: video her cihazda açılır (telefon, TV, WhatsApp), en fazla 1080p
+- İndirme bitince hangi kalite ve biçimde indiği yazılıyor (ör. 1080p · H.264)
+- Windows Defender'ın yanlış virüs uyarısına karşı önlemler
+
 ## v1.0.5
 - Program artık Denetim Masası'ndaki "Program ekle veya kaldır" listesinde görünüyor
 - Listeden "Kaldır" deyince program, kısayolları, araçları ve ayarları silinir (videolarına dokunulmaz)

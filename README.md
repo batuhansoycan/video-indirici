@@ -14,13 +14,16 @@ Linki yapıştır, en yüksek kalitede indirsin. Windows için basit bir masaüs
 
 ## Özellikler
 - Video: sunulan en yüksek çözünürlük (4K/8K dahil), MP4
+- Kalite sınırı: 1440p / 1080p / 720p / 480p (daha küçük dosya); dikey videolarda da doğru çalışır
+- Uyumlu (H.264) seçeneği: her cihazda açılan biçim, en fazla 1080p
 - Sadece ses: MP3
 - Oynatma listesinin tamamını indirme
 - YouTube'un yanında yt-dlp'nin desteklediği yüzlerce site
 - İndirme aracı (yt-dlp) her açılışta kendini günceller
 
 ## Sık karşılaşılanlar
-- **Video açılıyor ama görüntü yok ya da açılmıyor:** En yüksek kalite genelde AV1 biçiminde geliyor. Microsoft Store'dan ücretsiz *AV1 Video Extension*'ı kur ya da VLC kullan.
+- **Video açılıyor ama görüntü yok ya da açılmıyor:** En yüksek kalite genelde AV1 biçiminde geliyor. **Uyumlu (H.264)** kutusunu işaretleyip tekrar indir, ya da Microsoft Store'dan ücretsiz *AV1 Video Extension*'ı kur veya VLC kullan.
+- **İndirirken "virüs algılandı" uyarısı:** Yanlış alarm (PyInstaller ile yapılmış exe'lerde sık görülür, Defender'ın yapay zekâ tahmini `Wacatac.B!ml`). Her sürüm yayından önce Defender ile taranıyor. Yine de çıkarsa birkaç saat sonra tekrar dene; Microsoft bu tür hataları genelde hızlı düzeltiyor.
 - **"Sign in to confirm you're not a bot" hatası:** Bir süre bekleyip tekrar dene.
 
 ## Kaynaktan çalıştırma

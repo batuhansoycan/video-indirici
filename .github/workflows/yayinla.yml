@@ -1,5 +1,5 @@
 # Yeni sürüm etiketi (ör. v1.0.1) gönderilince exe'yi derler ve GitHub Releases'a koyar.
-# Programdaki "Güncelle" düğmesi bu sayfadaki son sürüme bakar.
+# Program açılışta bu sayfadaki son sürüme bakar, yeniyse sol altta kart gösterir.
 name: Exe derle ve yayınla
 
 on:
@@ -28,10 +28,31 @@ jobs:
           fi
 
       - name: Gereksinimler
-        run: python -m pip install -r requirements.txt pyinstaller
+        run: python -m pip install -r requirements.txt
+
+      # PyInstaller'ın hazır açıcısı (bootloader) zararlı yazılımlarda da çok kullanıldığı için
+      # antivirüslerin yapay zekâ tahmini onu şüpheli buluyor (Wacatac.B!ml yanlış alarmı).
+      # Açıcıyı burada kaynaktan derlemek exe'yi o kalıptan uzaklaştırıyor.
+      - name: PyInstaller (açıcı kaynaktan derlenir)
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: python -m pip install --no-binary=pyinstaller pyinstaller
 
       - name: Exe derle
         run: python -m PyInstaller --noconfirm --clean VideoIndirici.spec
+
+      # Defender virüs derse sürüm yayınlanmaz; böylece kimseye engellenen exe gitmez.
+      - name: Windows Defender taraması
+        shell: pwsh
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          if (-not (Test-Path $mp)) { "::warning::Defender bulunamadı, tarama atlandı"; exit 0 }
+          & $mp -SignatureUpdate | Out-Host
+          $sonuc = & $mp -Scan -ScanType 3 -File "$PWD\dist\VideoIndirici.exe" -DisableRemediation | Out-String
+          $sonuc
+          if ($sonuc -match "found no threats") { "Temiz."; exit 0 }
+          if ($sonuc -match "Threat\s+:") { "::error::Defender exe'yi virüs olarak işaretledi, sürüm yayınlanmadı"; exit 1 }
+          "::warning::Tarama sonucu anlaşılamadı (Defender bu makinede kapalı olabilir)"; exit 0
 
       - name: Release oluştur
         shell: bash

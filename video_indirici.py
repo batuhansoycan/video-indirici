@@ -32,7 +32,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.5"  # ortam değişkeni sadece test için
+SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.6"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
@@ -46,6 +46,7 @@ SISTEM_ARACLARI = os.environ.get("VIDEO_INDIRICI_TEMIZ") != "1"  # test: sistemd
 AYAR_DOSYASI = Path(os.environ.get("APPDATA", Path.home())) / "video-indirici" / "ayarlar.json"
 WINGET_PAKETLER = YEREL / "Microsoft" / "WinGet" / "Packages"
 PENCERESIZ = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+KALITELER = ["En yüksek", "1440p", "1080p", "720p", "480p"]
 # "Program ekle veya kaldır" kaydı (ortam değişkeni sadece test için)
 KALDIRMA_ANAHTARI = ("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
                      + os.environ.get("VIDEO_INDIRICI_KAYIT", "VideoIndirici"))
@@ -333,6 +334,16 @@ def surum_notlari(govde: str, en_fazla=4) -> list[str]:
     return maddeler[:en_fazla]
 
 
+def kodek_adi(vcodec: str | None) -> str:
+    """yt-dlp'nin 'avc1.640028' gibi kodek adını okunur hale getirir."""
+    v = (vcodec or "").lower()
+    for on_ek, ad in (("avc", "H.264"), ("h264", "H.264"), ("av01", "AV1"), ("vp09", "VP9"),
+                      ("vp9", "VP9"), ("hev", "H.265"), ("hvc", "H.265"), ("h265", "H.265")):
+        if v.startswith(on_ek):
+            return ad
+    return ""
+
+
 def boyut_yaz(b) -> str:
     if not b:
         return "?"
@@ -359,8 +370,8 @@ class Uygulama(ctk.CTk):
         self.smoke_kayit = smoke[3] if smoke else None
         ctk.set_appearance_mode("system")
         self.title(f"{APP_ADI} {SURUM}")
-        self.geometry("620x500")
-        self.minsize(560, 470)
+        self.geometry("640x540")
+        self.minsize(600, 510)
         try:  # exe içinde dosyalar geçici klasöre (_MEIPASS) açılır
             self.iconbitmap(str(Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "simge.ico"))
         except Exception:
@@ -396,8 +407,22 @@ class Uygulama(ctk.CTk):
         secim = ctk.CTkFrame(self, fg_color="transparent")
         secim.pack(fill="x", pady=(14, 0), **p)
         self.bicim = ctk.StringVar(value=self.ayar.get("bicim", "video"))
-        ctk.CTkRadioButton(secim, text="Video – en yüksek kalite (MP4)", variable=self.bicim, value="video").pack(anchor="w")
-        ctk.CTkRadioButton(secim, text="Sadece ses (MP3)", variable=self.bicim, value="ses").pack(anchor="w", pady=(6, 0))
+        ctk.CTkRadioButton(secim, text="Video (MP4)", variable=self.bicim, value="video",
+                           command=self._kalite_durumu).pack(anchor="w")
+        # Kalite satırı: sadece video seçiliyken kullanılabilir
+        ks = ctk.CTkFrame(secim, fg_color="transparent")
+        ks.pack(anchor="w", padx=(28, 0), pady=(6, 0))
+        ctk.CTkLabel(ks, text="Kalite:").pack(side="left")
+        kalite = self.ayar.get("kalite", KALITELER[0])
+        self.kalite = ctk.StringVar(value=kalite if kalite in KALITELER else KALITELER[0])
+        self.kalite_menu = ctk.CTkOptionMenu(ks, values=KALITELER, variable=self.kalite, width=110)
+        self.kalite_menu.pack(side="left", padx=(8, 14))
+        self.uyumlu = ctk.BooleanVar(value=bool(self.ayar.get("uyumlu", False)))
+        self.uyumlu_kutu = ctk.CTkCheckBox(ks, text="Uyumlu (H.264): her cihazda açılır, en fazla 1080p",
+                                           variable=self.uyumlu)
+        self.uyumlu_kutu.pack(side="left")
+        ctk.CTkRadioButton(secim, text="Sadece ses (MP3)", variable=self.bicim, value="ses",
+                           command=self._kalite_durumu).pack(anchor="w", pady=(8, 0))
         self.liste = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(secim, text="Link bir oynatma listesindeyse listenin tamamını indir", variable=self.liste).pack(anchor="w", pady=(10, 0))
 
@@ -427,6 +452,12 @@ class Uygulama(ctk.CTk):
         self.kayit = ctk.CTkTextbox(self, height=90, font=ctk.CTkFont(size=12))
         self.kayit.pack(fill="both", expand=True, pady=(6, 16), **p)
         self.kayit.configure(state="disabled")
+        self._kalite_durumu()
+
+    def _kalite_durumu(self):
+        durum = "normal" if self.bicim.get() == "video" else "disabled"
+        self.kalite_menu.configure(state=durum)
+        self.uyumlu_kutu.configure(state=durum)
 
     def _yaz(self, metin: str):
         self.kayit.configure(state="normal")
@@ -489,7 +520,12 @@ class Uygulama(ctk.CTk):
             elif self.smoke:
                 self.link.insert(0, self.smoke[0])
                 self.klasor = self.smoke[1]
-                self.bicim.set(self.smoke[2])
+                # biçim "video:1080:h264" gibi verilebilir (test: kalite ve uyumlu seçimi)
+                parcalar = self.smoke[2].split(":")
+                self.bicim.set(parcalar[0])
+                if len(parcalar) > 1 and f"{parcalar[1]}p" in KALITELER:
+                    self.kalite.set(f"{parcalar[1]}p")
+                self.uyumlu.set("h264" in parcalar)
                 self.indir()
         elif tur == "bitti":
             self.indiriyor = False
@@ -719,8 +755,9 @@ class Uygulama(ctk.CTk):
         if not url.startswith("http"):
             self.durum.configure(text="Geçerli bir link yapıştır (http… ile başlamalı).")
             return
-        self.ayar["bicim"] = self.bicim.get()
-        ayar_yaz(self.ayar)
+        self.ayar.update(bicim=self.bicim.get(), kalite=self.kalite.get(), uyumlu=self.uyumlu.get())
+        if not self.smoke:  # testler gerçek ayarları değiştirmesin
+            ayar_yaz(self.ayar)
         self.indiriyor = True
         self.iptal_istendi = False
         self.indir_btn.configure(text="İndiriliyor…", state="disabled")
@@ -770,6 +807,17 @@ class Uygulama(ctk.CTk):
             # MP4 her oynatıcıda sesli açılsın; yoksa herhangi en iyi ses.
             s["format"] = "bv*+ba[ext=m4a]/bv*+ba/b"
             s["merge_output_format"] = "mp4"
+            # "En iyi"nin ne demek olduğunu sıralama belirler. Formatları silmez, öncelik verir:
+            # - vcodec:h264 → önce H.264 olanlar (her cihazda açılır; YouTube'da en fazla 1080p)
+            # - res:1080   → 1080p'yi aşmayan en büyüğü; yoksa en küçüğü. "res" kısa kenardır,
+            #                dikey videolar (Shorts) da doğru ölçülür.
+            sirala = []
+            if self.uyumlu.get():
+                sirala.append("vcodec:h264")
+            if self.kalite.get().endswith("p"):
+                sirala.append(f"res:{self.kalite.get()[:-1]}")
+            if sirala:
+                s["format_sort"] = sirala
         else:
             s["format"] = "ba/b"
             s["postprocessors"] = [
@@ -814,7 +862,13 @@ class Uygulama(ctk.CTk):
                 adet = len([e for e in bilgi.get("entries") or [] if e])
                 self._gonder("kayit", f"✓ Liste bitti: {bilgi.get('title')} ({adet} öğe)")
             elif bilgi:
-                ayrinti = f"{bilgi.get('height')}p" if bicim == "video" and bilgi.get("height") else "MP3"
+                if bicim == "video":
+                    ayrinti = " · ".join(x for x in (
+                        # kısa kenar: dikey video 1080×1920 ise "1080p" yazılsın
+                        f"{min(bilgi.get('width') or bilgi['height'], bilgi['height'])}p" if bilgi.get("height") else "",
+                        kodek_adi(bilgi.get("vcodec"))) if x)
+                else:
+                    ayrinti = "MP3"
                 self._gonder("kayit", f"✓ İndirildi: {bilgi.get('title')} ({ayrinti})")
             self._gonder("durum", "Tamamlandı. Dosya klasörde – 'Aç' ile görebilirsin.")
         except Iptal:
