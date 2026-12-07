@@ -57,6 +57,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - Kurulum: İndirilenler benzeri klasörden açılan exe kurulum klasörüne kopyalandı, masaüstüne `.lnk` eklendi (hedef ve simge doğru), kurulu kopya `--kuruldu` ile açıldı ✓
 - Uçtan uca (iş bilgisayarı senaryosu): İndirilenler'deki 1.0.1 → Güncelle → 1.0.2 → kendini kurdu, kısayol eklendi, kurulu kopya açıldı. Exe, release'teki sha256 ile birebir aynı ✓
 - Release notu: `DEGISIKLIKLER.md`'den doğru aktarıldı. Windows runner'daki CRLF satır sonları sorun çıkarmadı ✓
+- Gerçek iş bilgisayarı (kullanıcı onayı, 2026-12-07): 1.0.1 → yeşil düğmeyle 1.0.2'ye güncellendi, masaüstü simgesi geldi ✓
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
