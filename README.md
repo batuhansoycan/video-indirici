@@ -5,11 +5,11 @@ Linki yapıştır, en yüksek kalitede indirsin. Windows için basit bir masaüs
 
 ## İndir
 
-**[VideoIndirici.exe'yi indir](https://github.com/batuhansoycan/video-indirici/releases/latest/download/VideoIndirici.exe)**. Kurulum yok, çift tıklayıp açman yeterli.
+**[VideoIndirici.exe'yi indir](https://github.com/batuhansoycan/video-indirici/releases/latest/download/VideoIndirici.exe)** ve çift tıkla. Program ilk açılışta kendini kurar, masaüstüne ve Başlat menüsüne kısayol ekler. Sonrasında indirdiğin exe dosyasını silebilirsin.
 
 - **İlk açılış biraz sürer:** Program ihtiyaç duyduğu araçları (ffmpeg, Deno, yt-dlp, toplam ~150 MB) bir kereliğine indirir.
 - **Windows uyarı verebilir:** "Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** de. Exe imzasız olduğu için bu uyarı çıkıyor.
-- **Güncelleme:** Yeni sürüm çıktığında programın üstünde **"Yeni sürüm – Güncelle"** düğmesi görünür.
+- **Güncelleme:** Yeni sürüm çıktığında pencerenin sol altında **"Yeni sürüm hazır"** kartı çıkar. **Güncelle**'ye basman yeterli.
 
 ## Özellikler
 - Video: sunulan en yüksek çözünürlük (4K/8K dahil), MP4

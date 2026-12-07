@@ -17,6 +17,14 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   - Deno kaynağı: denoland/deno latest
 - **yt-dlp:** Resmi tek dosyalık sürüm (`yt-dlp`, aslında bir zip) `yt-dlp.zip` olarak saklanır ve `sys.path`'e eklenip içe aktarılır. Her açılışta GitHub API'deki son etiket, `yt-dlp.surum` dosyasındakiyle karşılaştırılır, farklıysa yenisi indirilir. YouTube çözücüsü (yt-dlp-ejs) bu dosyanın içinde geliyor.
 - **Exe'de yt-dlp yok:** Spec dosyası yt-dlp'yi sadece bağımlılıklarını toplamak için analiz eder, sonra kendisini paketten çıkarır. Böylece exe yeniden derlenmeden yt-dlp güncel kalır. Yeni bir yt-dlp sürümü exe'de olmayan bir standart kütüphane modülü isterse "yt-dlp yüklenemedi" hatası çıkar. Çözümü: spec'teki `gizli` listesine o modülü ekleyip yeni sürüm yayınlamak.
+- **Kendini kurma (v1.0.2+):** Exe `%LOCALAPPDATA%\Programs\VideoIndirici` dışından açılırsa:
+  1. Oraya kopyalanır. Zaten kuruluysa üzerine yazılmaz, kurulu kopya kendini günceller.
+  2. Masaüstü ve Başlat menüsüne kısayol eklenir. Klasör yolları `SHGetFolderPathW` ile Windows'tan sorulur, çünkü iş bilgisayarlarında masaüstü çoğu zaman OneDrive'a taşınmıştır.
+  3. Kısayol PowerShell + WScript.Shell ile yapılır. Komut, Türkçe karakter bozulmasın diye `-EncodedCommand` ile verilir. PowerShell kısıtlıysa yedek olarak `.url` kısayolu yazılır.
+  4. Kurulu kopya `--kuruldu` ile açılır ve "Kurulum tamam" kartını gösterir.
+  - Kurulu exe ilk kez açıldığında (ör. eski sürümden güncellenince) eksik kısayollar bir kere tamamlanır. Ayardaki `kisayol_kontrol` bayrağı bunu tek seferle sınırlar.
+  - Test ortam değişkenleri: `VIDEO_INDIRICI_KURULUM`, `VIDEO_INDIRICI_MASAUSTU` (kısayol sadece buraya yazılır), `VIDEO_INDIRICI_SURUM` (sürümü eski göstermek için).
+- **Güncelleme bildirimi (v1.0.2+):** Sol altta tek seferlik kayarak beliren kart çıkar. İçinde release açıklamasındaki ilk 4 "- " maddesi ve **Güncelle / Sonra** düğmeleri var. "Sonra" denirse üstte küçük yeşil düğme kalır.
 - **Programın kendi güncellemesi:** Açılışta `batuhansoycan/video-indirici` reposunun son release'ine bakılır. Etiketi `SURUM`'dan büyükse ve içinde `VideoIndirici.exe` varsa yeşil düğme görünür. Tıklanınca:
   1. Yeni exe `.new` olarak indirilir.
   2. Çalışan exe `.old` olarak yeniden adlandırılır (Windows buna izin veriyor).
@@ -27,7 +35,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
   - Ortam değişkenleri: `VIDEO_INDIRICI_TEMIZ=1` sistemdeki araçları yok sayar, `VIDEO_INDIRICI_ARAC=<klasör>` ayrı bir araç klasörü kullanır.
 
 ## Yeni sürüm yayınlama
-1. `video_indirici.py` içindeki `SURUM` değerini artır (ör. `1.0.1`).
+1. `video_indirici.py` içindeki `SURUM` değerini artır (ör. `1.0.3`). Ardından `DEGISIKLIKLER.md`'ye `## v1.0.3` bölümünü ve kullanıcı dilinde "- " maddelerini ekle. Bölüm yoksa iş akışı durur. Bu maddeler programdaki kartta görünür.
 2. Değişikliği commit edip push et.
 3. Etiketi oluşturup gönder: `git tag v1.0.1` ve ardından `git push origin v1.0.1`.
 4. GitHub Actions exe'yi derleyip Releases'a koyar (~3 dk). Etiket ile `SURUM` farklıysa iş akışı durur.
@@ -36,12 +44,19 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 ## Sürümler
 - **v1.0.0:** İlk sürüm. Yeniden başlatma hatası var, kimse indirmeden 1.0.1 çıktı.
 - **v1.0.1:** Güncelleme sonrası yeniden başlatma düzeltildi, MP3 durum yazısı düzeltildi, `--smoke … guncelle` test modu eklendi.
+- **v1.0.2:** Kendini kurma ve kısayol eklendi (kullanıcı iş bilgisayarına kurunca masaüstünde simge olmadığını fark etti). Sol alt güncelleme kartı eklendi. Sürüm notları `DEGISIKLIKLER.md`'den geliyor.
 
 ## Kararlar
 - **2026-12-07:**
   - **Yerel masaüstü programı:** VPS'te web arayüzü yerine bu seçildi, çünkü YouTube veri merkezi IP'lerini engelliyor.
   - **ffmpeg exe'ye gömülmedi:** Hem lisansı (GPL) hem boyutu nedeniyle ilk açılışta indiriliyor.
   - **Açık repo, MIT lisansı:** Arkadaşlara link atarak dağıtılabilsin diye. Commit'lerde GitHub'ın noreply e-postası kullanılıyor.
+
+## Test kaydı (v1.0.2)
+- Kart görünümü: Python ile açılıp ekran görüntüsü alındı. Kart genişliği yazıya göre değişiyordu, `place(width=330)` ile sabitlendi.
+- Kurulum: İndirilenler benzeri klasörden açılan exe kurulum klasörüne kopyalandı, masaüstüne `.lnk` eklendi (hedef ve simge doğru), kurulu kopya `--kuruldu` ile açıldı ✓
+- Uçtan uca (iş bilgisayarı senaryosu): İndirilenler'deki 1.0.1 → Güncelle → 1.0.2 → kendini kurdu, kısayol eklendi, kurulu kopya açıldı. Exe, release'teki sha256 ile birebir aynı ✓
+- Release notu: `DEGISIKLIKLER.md`'den doğru aktarıldı. Windows runner'daki CRLF satır sonları sorun çıkarmadı ✓
 
 ## Bilinen durumlar
 - En yüksek kalite çoğunlukla AV1 kodekli. Oynamazsa AV1 Video Extension ya da VLC gerekiyor.
@@ -63,6 +78,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 - **2026-12-07, kurulum:** 1.0.1, `%LOCALAPPDATA%\Programs\VideoIndirici` klasörüne kuruldu ve masaüstü kısayolu buna bağlandı. Gerçek ortamda indirme testi ✓
 
 ## Fikirler (sonraki sürüm)
+- **Küçük kusur (v1.0.2):** İndirilenler'deki eski exe güncellenip kendini kurunca orada `VideoIndirici.exe.old` kalıyor. Sebep: `kendini_kur()` `.old` silinmeden çıkıyor. Çözüm: `kendini_kur` içinde de `.old` silinmeli.
 - Kalite seçimi (1080p'ye sınırlama, daha küçük dosya)
 - Altyazı indirme
 - Birden çok linki sıraya alma
