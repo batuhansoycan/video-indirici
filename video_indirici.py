@@ -32,7 +32,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.3"  # ortam değişkeni sadece test için
+SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.4"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
@@ -188,12 +188,26 @@ def kendini_kur() -> bool:
     """Exe Programlar klasörü dışından açıldıysa oraya kopyalanır, kısayollar
     eklenir ve kurulu kopya açılır. True dönerse bu işlem kapanmalı."""
     hedef = KURULUM_KLASORU / EXE_ADI
+    surum_dosyasi = KURULUM_KLASORU / "surum.txt"  # kurulu exe'nin sürümü
     try:
         if Path(sys.executable).resolve() == hedef.resolve():
+            surum_dosyasi.write_text(SURUM)  # kurulu kopya her açılışta sürümünü yazar
             return False
         KURULUM_KLASORU.mkdir(parents=True, exist_ok=True)
-        if not hedef.exists():  # zaten kuruluysa üzerine yazma; o kendi kendini günceller
+        # Kurulu sürüm bundan eskiyse üzerine yaz. surum.txt yoksa (1.0.2/1.0.3 kurulumu)
+        # eski sayılır: o sürümler kendini güncelleyemediği için elle indirilen yenisi geçmeli.
+        if hedef.exists():
+            kurulu = surum_dosyasi.read_text().strip() if surum_dosyasi.exists() else "0"
+            yaz = surum_sayi(kurulu) < surum_sayi(SURUM)
+        else:
+            yaz = True
+        if yaz:
+            if hedef.exists():  # açık olsa bile adı değiştirilebilir
+                eski = hedef.with_name(hedef.name + ".old")
+                eski.unlink(missing_ok=True)
+                os.replace(hedef, eski)
             shutil.copy2(sys.executable, hedef)
+            surum_dosyasi.write_text(SURUM)
         kisayollari_olustur(hedef)
         # Bu exe az önce güncellendiyse yanında eski sürümün .old kopyası durur;
         # birazdan kapanacağımız için normal temizlik sırası gelmez, burada sil.
@@ -262,8 +276,6 @@ class Uygulama(ctk.CTk):
         ust = ctk.CTkFrame(self, fg_color="transparent")
         ust.pack(fill="x", pady=(16, 8), **p)
         ctk.CTkLabel(ust, text=APP_ADI, font=ctk.CTkFont(size=20, weight="bold")).pack(side="left")
-        self.guncelle_btn = ctk.CTkButton(ust, text="", width=10, fg_color="#2e7d32", hover_color="#1b5e20",
-                                          command=self._program_guncelle)  # yeni sürüm varsa görünür
 
         satir = ctk.CTkFrame(self, fg_color="transparent")
         satir.pack(fill="x", **p)
@@ -338,48 +350,65 @@ class Uygulama(ctk.CTk):
 
     # ---- iş parçacığı -> arayüz
     def _olaylari_isle(self):
-        try:
-            while True:
+        """Kuyruktaki her mesajı ayrı ayrı işler. Biri hata verse bile döngü sürer
+        (v1.0.2–1.0.3'te kart hatası döngüyü durdurup programı kilitlemişti)."""
+        while True:
+            try:
                 tur, veri = self.olaylar.get_nowait()
-                if tur == "kayit":
-                    self._yaz(veri)
-                elif tur == "durum":
-                    self.durum.configure(text=veri)
-                elif tur == "oran":
-                    self.cubuk.set(veri)
-                elif tur == "hazir":
-                    self.hazir = True
-                    self.indir_btn.configure(text="İNDİR", state="normal")
-                    if self.smoke and self.smoke[2] == "guncelle":
-                        pass  # _hazirla sürüm kontrolünden sonra güncellemeyi kendisi başlatır
-                    elif self.smoke:
-                        self.link.insert(0, self.smoke[0])
-                        self.klasor = self.smoke[1]
-                        self.bicim.set(self.smoke[2])
-                        self.indir()
-                elif tur == "bitti":
-                    self.indiriyor = False
-                    self.indir_btn.configure(text="İNDİR", state="normal")
-                    self.iptal_btn.configure(state="disabled")
-                    if self.smoke:
-                        self.destroy()
-                        return
-                elif tur == "yeni_surum":
-                    notlar = veri["notlar"] or ["Hata düzeltmeleri ve iyileştirmeler."]
-                    self._bildirim(f"Yeni sürüm hazır: {veri['etiket']}",
-                                   "\n".join("• " + n for n in notlar),
-                                   [("Sonra", self._guncellemeyi_ertele, False),
-                                    ("Güncelle", self._program_guncelle, True)])
-                elif tur == "kurulum_bildir":
-                    self._bildirim("Kurulum tamam",
-                                   "Masaüstüne ve Başlat menüsüne kısayol eklendi.\n"
-                                   "İndirdiğin exe dosyasını artık silebilirsin.",
-                                   [("Tamam", self._bildirimi_kapat, True)])
-                elif tur == "kapat":
-                    self.destroy()
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            try:
+                if self._olay_isle(tur, veri) == "dur":
+                    return
+            except Exception as e:
+                self._yaz(f"Arayüz hatası ({tur}): {e}")
         self.after(100, self._olaylari_isle)
+
+    def _olay_isle(self, tur, veri):
+        """Tek bir mesajı işler. "dur" dönerse pencere kapandı, döngü bitmeli."""
+        if tur == "kayit":
+            self._yaz(veri)
+        elif tur == "durum":
+            self.durum.configure(text=veri)
+        elif tur == "oran":
+            self.cubuk.set(veri)
+        elif tur == "hazir":
+            self.hazir = True
+            self.indir_btn.configure(text="İNDİR", state="normal")
+            if self.smoke and self.smoke[2] in ("guncelle", "kart"):
+                pass  # _hazirla sürüm kontrolünden sonra kendisi devam eder
+            elif self.smoke:
+                self.link.insert(0, self.smoke[0])
+                self.klasor = self.smoke[1]
+                self.bicim.set(self.smoke[2])
+                self.indir()
+        elif tur == "bitti":
+            self.indiriyor = False
+            self.indir_btn.configure(text="İNDİR", state="normal")
+            self.iptal_btn.configure(state="disabled")
+            if self.smoke:
+                self.destroy()
+                return "dur"
+        elif tur == "yeni_surum":
+            notlar = veri["notlar"] or ["Hata düzeltmeleri ve iyileştirmeler."]
+            self._bildirim(f"Yeni sürüm hazır: {veri['etiket']}",
+                           "\n".join("• " + n for n in notlar),
+                           [("Sonra", self._bildirimi_kapat, False),  # sonraki açılışta tekrar sorar
+                            ("Güncelle", self._program_guncelle, True)])
+        elif tur == "kurulum_bildir":
+            self._bildirim("Kurulum tamam",
+                           "Masaüstüne ve Başlat menüsüne kısayol eklendi.\n"
+                           "İndirdiğin exe dosyasını artık silebilirsin.",
+                           [("Tamam", self._bildirimi_kapat, True)])
+        elif tur == "kart_kontrol":  # test: kart gerçekten ekranda mı?
+            self.update()
+            gorunur = bool(self.kart) and self.kart.winfo_ismapped()
+            self._gonder("kayit", f"KART GORUNUR: {gorunur}")
+            self.after(1500, self.destroy)  # ekran görüntüsü için kısa süre açık kalsın
+            return "dur"
+        elif tur == "kapat":
+            self.destroy()
+            return "dur"
 
     def _gonder(self, tur, veri=None):
         self.olaylar.put((tur, veri))
@@ -391,9 +420,11 @@ class Uygulama(ctk.CTk):
     def _bildirim(self, baslik: str, metin: str, dugmeler: list):
         """Sol alt köşede bir kez kayarak beliren kart. dugmeler: (yazı, komut, ana_düğme_mi)."""
         self._bildirimi_kapat()
-        kart = ctk.CTkFrame(self, width=320, corner_radius=12, border_width=1,
+        kart = ctk.CTkFrame(self, corner_radius=12, border_width=1,
                             fg_color=("gray97", "gray16"), border_color=("gray70", "gray32"))
-        ctk.CTkLabel(kart, text=baslik, font=ctk.CTkFont(size=14, weight="bold"),
+        # Sabit genişlik: CustomTkinter place(width=…) kabul etmez (v1.0.2–1.0.3 hatası);
+        # başlık etiketine verilen genişlik kartın en az bu kadar geniş olmasını sağlar.
+        ctk.CTkLabel(kart, text=baslik, width=300, font=ctk.CTkFont(size=14, weight="bold"),
                      anchor="w").pack(fill="x", padx=14, pady=(12, 2))
         ctk.CTkLabel(kart, text=metin, justify="left", anchor="w", wraplength=290,
                      font=ctk.CTkFont(size=12)).pack(fill="x", padx=14)
@@ -411,7 +442,7 @@ class Uygulama(ctk.CTk):
                 return
             t = i / adim_sayisi
             y = baslangic + (bitis - baslangic) * (1 - (1 - t) ** 3)
-            kart.place(x=16, rely=1.0, y=y, anchor="sw", width=330)  # sabit genişlik
+            kart.place(x=16, rely=1.0, y=y, anchor="sw")
             if i < adim_sayisi:
                 self.after(16, kaydir, i + 1)
         kaydir()
@@ -420,11 +451,6 @@ class Uygulama(ctk.CTk):
         if self.kart:
             self.kart.destroy()
             self.kart = None
-
-    def _guncellemeyi_ertele(self):
-        self._bildirimi_kapat()  # üstte küçük düğme kalsın, sonra da güncellenebilsin
-        self.guncelle_btn.configure(text=f"Yeni sürüm {self.yeni_surum['etiket']} – Güncelle")
-        self.guncelle_btn.pack(side="right")
 
     def _oran_gonder(self, metin):
         def f(oran):
@@ -454,6 +480,10 @@ class Uygulama(ctk.CTk):
         self._gonder("durum", "Hazır. Linki yapıştırıp İNDİR'e bas.")
         self._gonder("hazir")
         self._program_surum_kontrol()
+        if self.smoke and self.smoke[2] == "kart":  # test: kart animasyonu bitsin, sonra kontrol et
+            import time
+            time.sleep(2)
+            self._gonder("kart_kontrol")
         if self.smoke and self.smoke[2] == "guncelle":  # test: güncellemeyi düğmesiz dene
             if self.yeni_surum and DONDURULMUS:
                 self._program_guncelle_is()
@@ -544,9 +574,7 @@ class Uygulama(ctk.CTk):
         if not DONDURULMUS:
             self._yaz("Güncelleme sadece exe sürümünde çalışır (şu an Python ile açık).")
             return
-        self.guncelle_btn.configure(state="disabled", text="Güncelleniyor…")
-        self.guncelle_btn.pack(side="right")
-        self.indir_btn.configure(state="disabled")
+        self.indir_btn.configure(state="disabled", text="Güncelleniyor…")
         threading.Thread(target=self._program_guncelle_is, daemon=True).start()
 
     def _program_guncelle_is(self):
@@ -566,6 +594,7 @@ class Uygulama(ctk.CTk):
                 os.replace(eski, exe)  # yarıda kaldıysa eskisini geri koy
             self._gonder("kayit", f"Güncelleme başarısız: {e}")
             self._gonder("durum", "Güncelleme yapılamadı – GitHub'dan elle indirebilirsin.")
+            self._gonder("bitti")  # İNDİR düğmesi tekrar kullanılabilsin
 
     # ---- indirme
     def indir(self):
@@ -691,7 +720,8 @@ if __name__ == "__main__":
     if "--smoke" in sys.argv:
         i = sys.argv.index("--smoke")
         uygulama = Uygulama(smoke=sys.argv[i + 1:i + 5])
-        uygulama.withdraw()
+        if uygulama.smoke[2] != "kart":  # kart testinde pencere görünür olmalı
+            uygulama.withdraw()
     else:
         if DONDURULMUS and "--kuruldu" not in sys.argv and kendini_kur():
             sys.exit(0)  # kurulu kopya açıldı, bu kopya kapanır

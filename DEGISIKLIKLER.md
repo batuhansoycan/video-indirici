@@ -4,6 +4,11 @@ Her sürümün "- " ile başlayan maddeleri GitHub Releases açıklamasına konu
 programdaki "Yeni sürüm hazır" kartında gösterilir (ilk 4 madde). Kısa ve
 kullanıcının anlayacağı dilde yaz.
 
+## v1.0.4
+- Yeni sürüm kartı sol altta düzgün çıkıyor (1.0.2 ve 1.0.3'te çıkmıyordu)
+- Sağ üstteki güncelleme düğmesi kaldırıldı; "Sonra" dersen bir sonraki açılışta tekrar sorar
+- Bir arayüz hatası artık programı kilitlemiyor
+
 ## v1.0.3
 - Güncelleme sonrası İndirilenler klasöründe kalan eski dosya (.old) artık otomatik siliniyor
 
