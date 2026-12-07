@@ -28,7 +28,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-SURUM = "1.0.0"
+SURUM = "1.0.1"
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
@@ -264,7 +264,9 @@ class Uygulama(ctk.CTk):
                 elif tur == "hazir":
                     self.hazir = True
                     self.indir_btn.configure(text="İNDİR", state="normal")
-                    if self.smoke:
+                    if self.smoke and self.smoke[2] == "guncelle":
+                        pass  # _hazirla sürüm kontrolünden sonra güncellemeyi kendisi başlatır
+                    elif self.smoke:
                         self.link.insert(0, self.smoke[0])
                         self.klasor = self.smoke[1]
                         self.bicim.set(self.smoke[2])
@@ -308,6 +310,12 @@ class Uygulama(ctk.CTk):
         self._gonder("durum", "Hazır. Linki yapıştırıp İNDİR'e bas.")
         self._gonder("hazir")
         self._program_surum_kontrol()
+        if self.smoke and self.smoke[2] == "guncelle":  # test: güncellemeyi düğmesiz dene
+            if self.yeni_surum and DONDURULMUS:
+                self._program_guncelle_is()
+            else:
+                self._gonder("kayit", "Güncellenecek yeni sürüm yok.")
+                self._gonder("bitti")
 
     def _araclari_kur(self):
         for ad, exeler in (("ffmpeg", ["ffmpeg.exe", "ffprobe.exe"]), ("deno", ["deno.exe"])):
@@ -401,7 +409,10 @@ class Uygulama(ctk.CTk):
             eski.unlink(missing_ok=True)
             os.replace(exe, eski)
             os.replace(yeni, exe)
-            subprocess.Popen([str(exe)], close_fds=True)
+            # PYINSTALLER_RESET_ENVIRONMENT: yeni exe bizim alt işlemimiz gibi değil,
+            # bağımsız yeni bir program olarak açılsın (PyInstaller ≥6.9 kuralı).
+            subprocess.Popen([str(exe)], close_fds=True,
+                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
             self._gonder("kapat")
         except Exception as e:
             if not exe.exists() and eski.exists():
