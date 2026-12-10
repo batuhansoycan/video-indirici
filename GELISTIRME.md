@@ -142,7 +142,7 @@ Yerel exe 26,8 MB; testler yalıtılmış klasörde (`VIDEO_INDIRICI_*` + `APPDA
 - **Test ortamı:** `VIDEO_INDIRICI_API=http://127.0.0.1:PORT` sahte GitHub (`python -m http.server` ile `repos/<repo>/releases/latest` dosyası).
 
 ## Defender çözümü: seçenekler ve öneri (2026-12-08; 2026-12-11 karar: sabit exe)
-- **Durum:** latest = v1.0.5 (temize çıktı, iki bilgisayarda çalışıyor). v1.0.6 pre-release (kalite seçimi + H.264 hazır, ama Defender çalışınca karantinaya alıyor). Bu bilgisayarda 1.0.6 dosyası hash'ten tanınıp kilitleniyor (okunamıyor).
+- **Durum (2026-12-08, eski):** latest = v1.0.5 (o an temiz sanılıyordu; 2026-12-08 00:29'da Defender bu PC'de 1.0.5'i de Wacatac.C!ml ile sildi). v1.0.6 pre-release (kalite seçimi + H.264 hazır, ama Defender çalışınca karantinaya alıyor). Bu bilgisayarda 1.0.6 dosyası hash'ten tanınıp kilitleniyor (okunamıyor).
 - **Hazırlanan Microsoft bildirimi (gönderilmedi):** Masaüstü `Microsoft_bildirim/` → `VideoIndirici_1.0.6.zip` (AES, şifre `infected`; exe diske yazılmadan GitHub'dan pyzipper ile akıtıldı, sha256 4334bd9c…) + `form_metni.txt` (alanlar + İngilizce açıklama). Form: microsoft.com/en-us/wdsi/filesubmission, giriş zorunlu değil, "Software developer", "Incorrectly detected as malware/malicious", en fazla 50 MB. Yapı değişirse bu bildirime gerek kalmaz (silinebilir).
 - **İmzalama araştırması (web, 2026-12-08):**
   - SignPath Foundation: OSS'e ücretsiz, sertifika SignPath adına (kişisel kimlik yok), şartlar: OSI lisans, CI'dan doğrulanabilir derleme, ürün adı/sürüm bilgisi, kaldırma, gizlilik, README'de "Code signing policy" bölümü, ekipte MFA, her sürüme elle onay. Kabul takdire bağlı, süre bilinmiyor.
@@ -150,7 +150,7 @@ Yerel exe 26,8 MB; testler yalıtılmış klasörde (`VIDEO_INDIRICI_*` + `APPDA
   - Microsoft Artifact Signing (eski Trusted Signing): bireysel geliştirici sadece ABD/Kanada → Türkiye'den YOK.
 - **Önerim (kullanıcıya sunuldu):** "Sabit exe + indirilen program kodu" yapısı (v1.0.7). Exe (Python + customtkinter + bağımlılıklar) nadiren değişir; asıl kod (`video_indirici.py` mantığı) yt-dlp gibi GitHub'dan zip olarak inip içe aktarılır, açılmazsa exe içindeki koda dönülür. Böylece yeni özellikler yeni exe hash'i üretmez → Defender'ın "ilk kez görülen imzasız exe" kararı her sürümde tekrarlanmaz; güncelleme 20 MB yerine birkaç yüz KB; bozuk sürümde kendiliğinden geri dönüş. Bedel: yeni sabit exe'nin bir kere temize çıkması gerekir (bildirim/zaman).
   - Önermediklerim: onedir + Inno Setup veya Nuitka (azaltır ama her sürüm yine yeni exe), Defender istisnası (kullanıcılara güvenlik gevşetme).
-- **Yarın:** kullanıcının kararı (1.0.7 yapısı / SignPath başvurusu / sadece Microsoft bildirimi). Ayrıca GoodbyeDPI `turkey_dnsredir_sadece_discord.cmd` denendi mi sorulacak.
+- **Karar (2026-12-11):** sabit exe yapısı yapıldı (yukarıdaki "Sabit exe + indirilen kod"). 1.0.6 bildirimi artık gereksiz; v1.0.7 exe Defender'a takılırsa onun için yeni bildirim hazırlanacak (exe sabit, tek bildirim yeter).
 
 ## Bilinen durumlar
 - GoodbyeDPI (veya benzeri DPI aşma aracı) açıkken YouTube indirmeleri `SSL: INVALID_SESSION_ID` ile düşüyor. Fikir: hata bu türdense ve goodbyedpi işlemi açıksa programda açıklayıcı mesaj göster.
@@ -173,7 +173,6 @@ Yerel exe 26,8 MB; testler yalıtılmış klasörde (`VIDEO_INDIRICI_*` + `APPDA
 - **2026-12-07, kurulum:** 1.0.1, `%LOCALAPPDATA%\Programs\VideoIndirici` klasörüne kuruldu ve masaüstü kısayolu buna bağlandı. Gerçek ortamda indirme testi ✓
 
 ## Fikirler (sonraki sürüm)
-- Kalite seçimi (1080p'ye sınırlama, daha küçük dosya)
+<!-- yapılanlar: kalite seçimi (1.0.6), kuyruk (1.0.7) -->
 - Altyazı indirme
-- Birden çok linki sıraya alma
 - Tarayıcı çerezi seçeneği ("bot değilim" hatası için)
