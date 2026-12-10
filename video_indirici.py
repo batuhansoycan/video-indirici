@@ -655,6 +655,18 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         self.onizleme_son = ("bos", None)  # pano şeridi kapanınca geri dönülecek görünüm
         self.pano_onerilen = None  # aynı link için şerit bir kez çıkar
         self.pano_zamanlayici = None
+        self.onizleme_veri = None  # son gösterilen önizleme (sıraya eklerken başlık için)
+        # İndirme sırası: her öğe bir sözlük (url, ayarlar, durum, ilerleme). durum:
+        # sirada / iniyor / hata / iptal. Biten öğe sıradan çıkar, "son indirilenler"e geçer.
+        self.sira: list[dict] = []
+        self.sira_sayac = 0
+        self.aktif: dict | None = None  # şu an inen öğe
+        self.aktif_satir = None  # inen öğenin listedeki yazısı ve çubuğu (hızlı güncelleme için)
+        self.son_basarili = False
+        if not self.smoke:  # program kapanırken sırada kalanlar
+            for k in self.ayar.get("sira") or []:
+                if k.get("url"):
+                    self._siraya_koy(dict(k, durum=k.get("durum") if k.get("durum") in ("hata", "iptal") else "sirada"))
 
         self._pencereyi_geri_getir()
         self._arayuz_kur()
@@ -842,7 +854,9 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         self.alt_alan = ctk.CTkFrame(self, fg_color="transparent", height=140)
         self.alt_alan.pack(fill="both", expand=True, pady=(0, 14), **p)
         self.alt_alan.pack_propagate(False)
-        self.son_liste = ctk.CTkFrame(self.alt_alan, fg_color="transparent")
+        self.son_liste = ctk.CTkScrollableFrame(self.alt_alan, fg_color="transparent", corner_radius=0,
+                                                scrollbar_button_color=R["cizgi"],
+                                                scrollbar_button_hover_color=R["silik"])
         self.son_liste.pack(fill="both", expand=True)
         self._son_listeyi_ciz()
 
@@ -875,7 +889,7 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
             self.ayrinti_alan.pack_forget()
             self.son_liste.pack(fill="both", expand=True)
             self.ayrinti_btn.configure(text="Ayrıntılar ▸")
-            self.alt_baslik.configure(text="SON İNDİRİLENLER")
+            self.alt_baslik.configure(text=self._liste_basligi())
         else:
             self.son_liste.pack_forget()
             self.ayrinti_alan.pack(fill="both", expand=True)
@@ -898,15 +912,27 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         self.durum.configure(text=metin, text_color=RENK[renk])
 
     # ---- son indirilenler
+    def _liste_basligi(self) -> str:
+        if not self.sira:
+            return "SON İNDİRİLENLER"
+        bekleyen = sum(o["durum"] == "sirada" for o in self.sira)
+        return "İNDİRMELER" + (f" · {bekleyen} SIRADA" if bekleyen else "")
+
     def _son_listeyi_ciz(self):
+        """Önce sıradakiler (inen, bekleyen, hata veren), altında son indirilenler."""
         for c in self.son_liste.winfo_children():
             c.destroy()
+        self.aktif_satir = None
+        if not self.ayrinti_alan_acik():
+            self.alt_baslik.configure(text=self._liste_basligi())
         son = self.ayar.get("son") or []
-        if not son:
+        if not son and not self.sira:
             self._etiket(self.son_liste, "Henüz bir şey indirmedin.", "silik",
                          font=self._yazi(12)).pack(fill="x", pady=(10, 0))
             return
-        for oge in son[:3]:
+        for o in self.sira:
+            self._sira_satiri(o)
+        for oge in son:
             satir = ctk.CTkFrame(self.son_liste, fg_color="transparent", height=42, corner_radius=KOSE)
             satir.pack(fill="x", pady=(4, 0))
             satir.pack_propagate(False)
@@ -920,6 +946,146 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
                 e.pack(fill="x")
             self._ustune_gelince(satir, [yazi, *etiketler])
         self._birakma_hedefi(self.son_liste)
+
+    def ayrinti_alan_acik(self) -> bool:
+        return hasattr(self, "ayrinti_alan") and self.ayrinti_alan.winfo_ismapped()
+
+    def _ayar_ozeti(self, o: dict) -> str:
+        if o["bicim"] == "ses":
+            parca = ["MP3"]
+        else:
+            parca = [o["kalite"]] + (["H.264"] if o.get("uyumlu") else [])
+        return " · ".join(parca + (["liste"] if o.get("liste") else []))
+
+    def _sira_satiri(self, o: dict):
+        R = RENK
+        iniyor = o["durum"] == "iniyor"
+        satir = ctk.CTkFrame(self.son_liste, fg_color="transparent", height=50 if iniyor else 42,
+                             corner_radius=KOSE)
+        satir.pack(fill="x", pady=(4, 0))
+        satir.pack_propagate(False)
+        dugmeler = ctk.CTkFrame(satir, fg_color="transparent")
+        dugmeler.pack(side="right", padx=(0, 6))
+        if iniyor:
+            self._sade_dugme(dugmeler, "İptal", self._iptal, 80, 28, "iptal").pack(side="right")
+        elif o["durum"] == "sirada":
+            self._sade_dugme(dugmeler, "Çıkar", lambda: self._siradan_cikar(o), 72, 28).pack(side="right")
+        else:  # hata / iptal
+            ctk.CTkButton(dugmeler, text="Tekrar dene", width=96, height=28, corner_radius=KOSE,
+                          fg_color=R["vurgu"], hover_color=R["vurgu_koyu"], text_color="#FFFFFF",
+                          font=self._yazi(12, kalin=True), command=lambda: self._tekrar_dene(o)).pack(side="right")
+            self._sade_dugme(dugmeler, "Çıkar", lambda: self._siradan_cikar(o), 64, 28).pack(
+                side="right", padx=(0, 6))
+        yazi = ctk.CTkFrame(satir, fg_color="transparent")
+        yazi.pack(side="left", fill="x", expand=True, padx=(8, 10))
+        self._etiket(yazi, kisalt(o.get("baslik") or o["url"], 56), font=self._yazi(13)).pack(fill="x")
+        if iniyor:
+            alt = self._etiket(yazi, o.get("yazi") or "Başlıyor…", "soluk", font=self._yazi(11))
+            alt.pack(fill="x")
+            cubuk = ctk.CTkProgressBar(yazi, height=3, corner_radius=0, fg_color=R["yuzey2"],
+                                       progress_color=R["vurgu"])
+            cubuk.set(o.get("oran") or 0)
+            cubuk.pack(fill="x", pady=(3, 0))
+            self.aktif_satir = (alt, cubuk)
+        elif o["durum"] == "sirada":
+            self._etiket(yazi, "Sırada · " + self._ayar_ozeti(o), "silik", font=self._yazi(11)).pack(fill="x")
+        else:
+            metin = "İptal edildi" if o["durum"] == "iptal" else "Hata: " + (o.get("hata") or "indirilemedi")
+            self._etiket(yazi, kisalt(metin, 70), "hata" if o["durum"] == "hata" else "silik",
+                         font=self._yazi(11)).pack(fill="x")
+
+    # ---- sıra işlemleri
+    def _siraya_koy(self, o: dict) -> dict:
+        self.sira_sayac += 1
+        oge = {"id": self.sira_sayac, "url": o["url"], "bicim": o.get("bicim", "video"),
+               "kalite": o.get("kalite") if o.get("kalite") in KALITELER else KALITELER[0],
+               "uyumlu": bool(o.get("uyumlu")), "liste": bool(o.get("liste")),
+               "klasor": o.get("klasor") or self.klasor, "baslik": o.get("baslik") or "",
+               "durum": o.get("durum", "sirada"), "hata": o.get("hata", ""), "yazi": "", "oran": 0.0}
+        self.sira.append(oge)
+        return oge
+
+    def _baslik_al(self, no: int, url: str, liste: bool):
+        try:
+            import yt_dlp
+            s = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": not liste,
+                 "extract_flat": "in_playlist", "logger": SessizGunluk()}
+            with yt_dlp.YoutubeDL(s) as ydl:
+                b = ydl.extract_info(url, download=False, process=False)
+            if b and b.get("title"):
+                self._gonder("baslik", {"id": no, "baslik": b["title"]})
+        except Exception:
+            pass
+
+    def _sira_degisti(self):
+        """Sıra değişince: liste yeniden çizilir ve sıra ayarlara yazılır (kapanınca kaybolmasın)."""
+        if not self.smoke:
+            self.ayar["sira"] = [{k: o[k] for k in ("url", "bicim", "kalite", "uyumlu", "liste", "klasor",
+                                                     "baslik", "hata")}
+                                 | {"durum": "sirada" if o["durum"] == "iniyor" else o["durum"]}
+                                 for o in self.sira]
+            ayar_yaz(self.ayar)
+        self._son_listeyi_ciz()
+
+    def _siradan_cikar(self, o: dict):
+        if o["durum"] == "iniyor":
+            return
+        self.sira = [x for x in self.sira if x is not o]
+        self._sira_degisti()
+        self._ana_dugme_guncelle()
+
+    def _tekrar_dene(self, o: dict):
+        o.update(durum="sirada", hata="", yazi="", oran=0.0)
+        self._sira_degisti()
+        self._sira_ilerlet()
+
+    def _sira_ilerlet(self):
+        """Bir şey inmiyorsa sıradaki ilk öğeyi başlatır."""
+        if self.indiriyor or not self.hazir:
+            return
+        oge = next((o for o in self.sira if o["durum"] == "sirada"), None)
+        if not oge:
+            return
+        oge.update(durum="iniyor", yazi="Başlıyor…", oran=0.0)
+        self.aktif = oge
+        self.indiriyor = True
+        self.iptal_istendi = False
+        self.son_dosya = None
+        self.son_basarili = False
+        self.iptal_btn.configure(state="normal")
+        self._sira_degisti()
+        self._ana_dugme_guncelle()
+        threading.Thread(target=self._indir_is, args=(oge,), daemon=True).start()
+
+    def _ana_dugme_guncelle(self):
+        """Ana düğme: inerken o öğenin ilerlemesi; inerken yeni link yazılmışsa "Sıraya ekle"."""
+        if not self.hazir or self.indir_btn.durum == "pasif":
+            return
+        url = self.link.get().strip()
+        sirada = any(o["url"] == url and o["durum"] in ("sirada", "iniyor") for o in self.sira)
+        if self.indiriyor and self.aktif:
+            if link_mi(url) and not sirada:
+                self.indir_btn.ayarla("hazir", "Sıraya ekle")
+            else:
+                self.indir_btn.ayarla("ilerliyor", self.aktif.get("yazi") or "Başlıyor…", self.aktif.get("oran") or 0)
+        elif self.indir_btn.durum != "bitti":
+            self.indir_btn.ayarla("hazir", "İndir", 0)
+
+    def _aktif_ilerleme(self, yazi=None, oran=None):
+        if not self.aktif:
+            return
+        if yazi is not None:
+            self.aktif["yazi"] = yazi
+        if oran is not None:
+            self.aktif["oran"] = oran
+        if self.aktif_satir:
+            try:
+                self.aktif_satir[0].configure(text=self.aktif["yazi"])
+                self.aktif_satir[1].set(self.aktif["oran"] or 0)
+            except Exception:
+                self.aktif_satir = None
+        if self.indir_btn.durum == "ilerliyor":
+            self.indir_btn.ayarla(yazi=self.aktif["yazi"], oran=self.aktif["oran"])
 
     def _ustune_gelince(self, satir, icindekiler):
         """Fare satırın üstündeyken zemin hafifçe aydınlanır. İçteki parçaya geçerken
@@ -966,6 +1132,7 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         """Yazmayı bitirmesini bekler (yarım sn), sonra bilgiyi arka planda alır."""
         if self.indir_btn.durum == "bitti":  # yeni link: düğme tekrar "İndir"
             self.indir_btn.ayarla("hazir", "İndir", 0)
+        self._ana_dugme_guncelle()
         if self.onizleme_zamanlayici:
             self.after_cancel(self.onizleme_zamanlayici)
         self.onizleme_zamanlayici = self.after(500, self._onizleme_baslat)
@@ -1303,10 +1470,16 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         elif tur == "onizleme":
             if veri["no"] == self.onizleme_no:
                 self._onizleme_goster("hata" if veri.get("hata") else "dolu", veri)
+                self.onizleme_veri = None if veri.get("hata") else veri
                 yeni_bilgi = None if veri.get("hata") else veri.get("bilgi")
                 if yeni_bilgi is not self.onizleme_bilgi:  # kapak gelince tekrar hesaplama
                     self.onizleme_bilgi = yeni_bilgi
                     self._boyutlari_hesapla()
+        elif tur == "baslik":
+            oge = next((o for o in self.sira if o["id"] == veri["id"]), None)
+            if oge is not None and not oge["baslik"]:
+                oge["baslik"] = veri["baslik"]
+                self._sira_degisti()
         elif tur == "boyutlar":
             if veri["no"] == self.onizleme_no and self.onizleme_bilgi:
                 self._kalite_yazilarini_ayarla(veri["boyutlar"], veri["en"])
@@ -1315,14 +1488,14 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
             self.son_yol = veri.get("yol")
             self._bitti_haber_ver(veri)
         elif tur == "oran":
-            if self.indir_btn.durum == "ilerliyor":
-                self.indir_btn.ayarla(oran=veri)
+            if self.indiriyor:
+                self._aktif_ilerleme(oran=veri)
         elif tur == "dugme":
-            if self.indir_btn.durum == "ilerliyor":
-                self.indir_btn.ayarla(yazi=veri["yazi"], oran=veri.get("oran"))
+            self._aktif_ilerleme(veri["yazi"], veri.get("oran"))
         elif tur == "hazir":
             self.hazir = True
             self.indir_btn.ayarla("hazir", "İndir")
+            self._sira_ilerlet()  # kapanırken sırada kalanlar varsa devam
             if self.link.get().strip() and not self.smoke:  # hazırlanırken yapıştırılmış link
                 self._onizleme_baslat()
             self._pano_kontrol()
@@ -1340,14 +1513,28 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
                 self.indir()
         elif tur == "bitti":
             self.indiriyor = False
-            if (veri or {}).get("basarili"):
+            self.iptal_btn.configure(state="disabled")
+            veri = veri or {}
+            oge = next((o for o in self.sira if o["id"] == veri.get("id")), None)
+            if oge is not None:
+                if veri.get("basarili"):
+                    self.sira = [o for o in self.sira if o is not oge]  # "son indirilenler"e geçti
+                else:
+                    oge.update(durum="iptal" if veri.get("iptal") else "hata", hata=veri.get("hata", ""))
+            self.aktif = None
+            self.son_basarili = bool(veri.get("basarili"))
+            self._sira_degisti()
+            if self.smoke and not any(o["durum"] == "sirada" for o in self.sira):
+                self.destroy()
+                return "dur"
+            if any(o["durum"] == "sirada" for o in self.sira):
+                self._sira_ilerlet()
+            elif self.son_basarili and self.link.get().strip() in ("", oge["url"] if oge else ""):
+                # kutuda yeni bir link yoksa: "Bitti · Klasörde göster"
                 self.indir_btn.ayarla("bitti", "Bitti · Klasörde göster", 1)
             else:
                 self.indir_btn.ayarla("hazir", "İndir", 0)
-            self.iptal_btn.configure(state="disabled")
-            if self.smoke:
-                self.destroy()
-                return "dur"
+                self._ana_dugme_guncelle()
         elif tur == "yeni_surum":
             notlar = veri["notlar"] or ["Hata düzeltmeleri ve iyileştirmeler."]
             self._bildirim(f"Yeni sürüm hazır: {veri['etiket']}",
@@ -1607,24 +1794,43 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
 
     # ---- indirme
     def indir(self):
+        """Linki o anki seçimlerle sıraya ekler; bir şey inmiyorsa hemen başlar."""
         url = self.link.get().strip()
-        if not self.hazir or self.indiriyor:
+        if not self.hazir:
             return
-        if not url.startswith("http"):
+        if not link_mi(url):
             self._durum_yaz("Geçerli bir link yapıştır (http… ile başlamalı).")
+            return
+        if any(o["url"] == url and o["durum"] in ("sirada", "iniyor") for o in self.sira):
+            self._durum_yaz("Bu link zaten sırada.")
             return
         self.ayar.update(bicim=self.bicim.get(), kalite=self.kalite.get(), uyumlu=self.uyumlu.get())
         if not self.smoke:  # testler gerçek ayarları değiştirmesin
             ayar_yaz(self.ayar)
-        self.indiriyor = True
-        self.iptal_istendi = False
-        self.son_dosya = None
-        self.indir_btn.ayarla("ilerliyor", "Başlıyor…", 0)
-        self.iptal_btn.configure(state="normal")
-        threading.Thread(target=self._indir_is, args=(url, self.bicim.get(), self.liste.get(), self.klasor),
-                         daemon=True).start()
+        eski = next((o for o in self.sira if o["url"] == url and o["durum"] in ("hata", "iptal")), None)
+        if eski is not None:  # aynı link hata/iptal satırında duruyor: o satır o anki seçimlerle yeniden
+            eski.update(bicim=self.bicim.get(), kalite=self.kalite.get(), uyumlu=self.uyumlu.get(),
+                        liste=self.liste.get(), klasor=self.klasor)
+            self._tekrar_dene(eski)
+            self._ana_dugme_guncelle()
+            return
+        onizleme = self.onizleme_veri if self.onizleme_anahtar and self.onizleme_anahtar[0] == url else None
+        oge = self._siraya_koy({"url": url, "bicim": self.bicim.get(), "kalite": self.kalite.get(),
+                          "uyumlu": self.uyumlu.get(), "liste": self.liste.get(), "klasor": self.klasor,
+                          "baslik": (onizleme or {}).get("baslik", "")})
+        if not oge["baslik"] and not self.smoke:  # önizlemesi beklenmeden eklendi: başlığı arkada al
+            threading.Thread(target=self._baslik_al, args=(oge["id"], url, oge["liste"]), daemon=True).start()
+        if self.indiriyor:  # başka bir şey iniyordu: kutu boşalsın, sıradaki link yapıştırılabilsin
+            self.link.delete(0, "end")
+            self.onizleme_anahtar = None
+            self._onizleme_goster("bos")
+            self._durum_yaz("Sıraya eklendi.")
+        self._sira_degisti()
+        self._sira_ilerlet()
+        self._ana_dugme_guncelle()
 
-    def _secenekler(self, bicim: str, liste: bool, klasor: str) -> dict:
+    def _secenekler(self, bicim: str, liste: bool, klasor: str, kalite: str = "En yüksek",
+                    uyumlu: bool = False) -> dict:
         if liste:
             sablon = "%(playlist_title)s/%(playlist_index)03d - %(title)s.%(ext)s"
         else:
@@ -1670,10 +1876,10 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
             # - res:1080   → 1080p'yi aşmayan en büyüğü; yoksa en küçüğü. "res" kısa kenardır,
             #                dikey videolar (Shorts) da doğru ölçülür.
             sirala = []
-            if self.uyumlu.get():
+            if uyumlu:
                 sirala.append("vcodec:h264")
-            if self.kalite.get().endswith("p"):
-                sirala.append(f"res:{self.kalite.get()[:-1]}")
+            if kalite.endswith("p"):
+                sirala.append(f"res:{kalite[:-1]}")
             if sirala:
                 s["format_sort"] = sirala
         else:
@@ -1688,6 +1894,11 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         if self.iptal_istendi:
             raise Iptal()
         if d["status"] == "downloading":
+            aktif = self.aktif
+            if aktif is not None and not aktif.get("baslik") and d.get("info_dict", {}).get("title"):
+                if not aktif.get("baslik_gitti"):  # olay bir kez gönderilsin
+                    aktif["baslik_gitti"] = True
+                    self._gonder("baslik", {"id": aktif["id"], "baslik": d["info_dict"]["title"]})
             toplam = d.get("total_bytes") or d.get("total_bytes_estimate")
             inen = d.get("downloaded_bytes", 0)
             bilgi = d.get("info_dict", {})
@@ -1713,11 +1924,12 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
                 self._gonder("durum", ad)
                 self._gonder("dugme", {"yazi": ad.rstrip("…"), "oran": 1})
 
-    def _indir_is(self, url, bicim, liste, klasor):
+    def _indir_is(self, oge: dict):
         import yt_dlp
-        basarili = False
+        url, bicim, liste, klasor = oge["url"], oge["bicim"], oge["liste"], oge["klasor"]
+        basarili, iptal, hata = False, False, ""
         try:
-            with yt_dlp.YoutubeDL(self._secenekler(bicim, liste, klasor)) as ydl:
+            with yt_dlp.YoutubeDL(self._secenekler(bicim, liste, klasor, oge["kalite"], oge["uyumlu"])) as ydl:
                 bilgi = ydl.extract_info(url, download=True)
             if bilgi and bilgi.get("_type") == "playlist":
                 adet = len([e for e in bilgi.get("entries") or [] if e])
@@ -1739,16 +1951,23 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
             basarili = bool(bilgi)
             self._gonder("durum", "Tamamlandı.")
         except Iptal:
+            iptal = True
             self._gonder("durum", "İptal edildi.")
             self._gonder("kayit", "İndirme iptal edildi (yarım dosyalar klasörde .part olarak kalabilir).")
         except Exception as e:
             if "Iptal" in repr(e):
+                iptal = True
                 self._gonder("durum", "İptal edildi.")
             else:
+                import re
+                # "ERROR: [youtube] abc123: Video unavailable" → "Video unavailable"
+                hata = re.sub(r"^(ERROR:\s*)?(\[[^\]]+\]\s*[^:\s]+:\s*)?", "", str(e)).strip()
                 self._gonder("durum", "Hata oluştu – ayrıntı için 'Ayrıntılar'a bak.")
                 self._gonder("kayit", f"HATA: {e}")
         finally:
-            self._gonder("bitti", {"basarili": basarili and not self.iptal_istendi})
+            iptal = iptal or self.iptal_istendi
+            self._gonder("bitti", {"id": oge["id"], "basarili": basarili and not iptal, "iptal": iptal,
+                                   "hata": hata})
 
 
 if __name__ == "__main__":
