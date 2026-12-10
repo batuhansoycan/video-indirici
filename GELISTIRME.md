@@ -114,6 +114,7 @@ Yerel exe 26,8 MB; testler yalıtılmış klasörde (`VIDEO_INDIRICI_*` + `APPDA
 - **İlk kurulumda sessiz kod indirme ✓:** 7 sn'de indi, süreçler aynı kaldı (yeniden başlamadı). Son değişiklikten sonra uçtan uca güncelleme ve gömülü indirme yeniden denendi ✓.
 - **Arayüz (Python) ✓:** ilerleyen düğme, bitti kartı, Ayrıntılar + ses anahtarı, satır vurgusu, önizleme rozetleri + kalite boyutları (Uyumlu açıkken H.264 boyutları), pano şeridi, bırakma, kuyruk (3 link: 2 indi, bozuk link hata + Tekrar dene), iptal → Tekrar dene (.part'tan devam), kapanınca sıranın saklanması ve açılışta devam.
 - **Ekran görüntüsü yöntemi:** pencere saydam (`-alpha 0`) + `PrintWindow`. İlk denemede `ImageGrab` arkada kalan pencere yerine kullanıcının ekranını yakaladı (görüntüler silindi); ekran dışına taşınan pencere ise çizilmiyor.
+- **CI sürümü (v1.0.7 Release):** program.json `{surum 1.0.7, cekirdek 1}`, program.py sha256 tutuyor (CRLF satır sonlu, sorun değil), cekirdek.txt=1. Exe 28,0 MB (ilk sürüm olduğu için derlendi). Yalıtılmış klasörde gömülü 1.0.7 + gerçek MP3 ✓, yerel MpCmdRun taraması temiz ✓ (bulut kararı ayrı; 1.0.6'da tarama temizken çalıştırınca karantina olmuştu).
 - **Windows bildirimi:** ilk sürüm `False` döndü (ctypes tipleri tanımsız + önce NIM_MODIFY); `WinDLL` + argtypes ile düzeldi ✓.
 
 ## Olay: 1.0.6 Defender karantinası (2026-12-07, 23:52)
