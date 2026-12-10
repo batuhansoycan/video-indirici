@@ -32,6 +32,13 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
+try:  # sürükle-bırak (yoksa program yine çalışır, sadece bırakma olmaz)
+    from tkinterdnd2 import DND_FILES, DND_TEXT, TkinterDnD
+    _DND_TABANI = (TkinterDnD.DnDWrapper,)
+except Exception:
+    TkinterDnD = None
+    _DND_TABANI = ()
+
 SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.6"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
 APP_ADI = "Video İndirici"
@@ -574,9 +581,46 @@ class IlerleyenDugme(ctk.CTkCanvas):
 
 # ---------------------------------------------------------------- uygulama
 
-class Uygulama(ctk.CTk):
+def link_mi(metin: str) -> bool:
+    import re
+    return bool(metin) and len(metin) < 2048 and re.fullmatch(r"https?://\S+", metin) is not None
+
+
+def kisa_boyut(b) -> str:
+    if not b:
+        return ""
+    if b >= 1024 ** 3:
+        return f"{b / 1024 ** 3:.1f} GB".replace(".", ",")
+    return "< 1 MB" if b < 1024 ** 2 else f"{b / 1024 ** 2:.0f} MB"
+
+
+def video_rozetleri(b: dict) -> tuple[list[str], int | None]:
+    """Videonun en iyi görüntüsünden rozetler (4K, 60 fps, HDR) ve en büyük kısa kenar."""
+    goruntuler = [f for f in b.get("formats") or [] if f.get("vcodec") not in (None, "none") and f.get("height")]
+    if not goruntuler:
+        return [], None
+    kisa = lambda f: min(f.get("width") or f["height"], f["height"])
+    en = max(kisa(f) for f in goruntuler)
+    adlar = {2160: "4K", 4320: "8K"}
+    rozetler = [adlar.get(en, f"{en}p")]
+    fps = max((f.get("fps") or 0) for f in goruntuler if kisa(f) == en)
+    if fps >= 50:
+        rozetler.append(f"{fps:.0f} fps")
+    if any((f.get("dynamic_range") or "SDR") != "SDR" for f in goruntuler):
+        rozetler.append("HDR")
+    return rozetler, en
+
+
+class Uygulama(ctk.CTk, *_DND_TABANI):
     def __init__(self, smoke: list | None = None, kuruldu: bool = False):
         super().__init__()
+        self.dnd = False
+        if TkinterDnD:
+            try:
+                TkinterDnD._require(self)
+                self.dnd = True
+            except Exception:
+                pass
         self.kuruldu = kuruldu  # kendini_kur() az önce kurup bizi açtıysa
         self.kart = None  # sol alttaki bildirim kartı
         # Test modu: --smoke <link> <klasör> <bicim> <kayıt dosyası> → pencere gizli, indir, kapan
@@ -607,10 +651,16 @@ class Uygulama(ctk.CTk):
         self.son_dosya = None  # son indirmenin diske yazılan dosyası
         self.son_yol = None  # "Bitti · Klasörde göster" düğmesinin açacağı yer
         self.kart_tur = None  # sol alttaki kartın türü (guncelleme / kurulum / bitti)
+        self.onizleme_bilgi = None  # önizlemesi gösterilen videonun bilgisi (boyut hesabı için)
+        self.onizleme_son = ("bos", None)  # pano şeridi kapanınca geri dönülecek görünüm
+        self.pano_onerilen = None  # aynı link için şerit bir kez çıkar
+        self.pano_zamanlayici = None
 
         self._pencereyi_geri_getir()
         self._arayuz_kur()
         self.protocol("WM_DELETE_WINDOW", self._kapanirken)
+        self.bind("<FocusIn>", self._pano_kontrol_iste, add="+")  # pencere öne gelince panoya bak
+        self._birakma_hedefi(self)
         self.bind("<Escape>", lambda e: self._iptal() if self.indiriyor else None)
         self.update_idletasks()
         koyu_baslik_cubugu(self, RENK["zemin"])
@@ -728,9 +778,16 @@ class Uygulama(ctk.CTk):
         satir_etiketi(1, "Kalite")
         kalite = self.ayar.get("kalite", KALITELER[0])
         self.kalite = ctk.StringVar(value=kalite if kalite in KALITELER else KALITELER[0])
-        self.kalite_sekme = ctk.CTkSegmentedButton(sec, values=KALITELER, variable=self.kalite, width=420,
-                                                   dynamic_resizing=False, **segment)
+        # Sekmede görünen yazı: "1080p" ya da boyut biliniyorsa "1080p\n310 MB"
+        self.kalite_yazilari = {k: k for k in KALITELER}
+        self.kalite_sekme = ctk.CTkSegmentedButton(
+            sec, values=KALITELER, width=440, dynamic_resizing=False,
+            command=lambda yazi: self.kalite.set(next(k for k, v in self.kalite_yazilari.items() if v == yazi)),
+            **dict(segment, height=44))
         self.kalite_sekme.grid(row=1, column=1, sticky="w", pady=4)
+        self.kalite_sekme.set(self.kalite.get())
+        self.kalite.trace_add("write", lambda *_: self.kalite_sekme.set(
+            self.kalite_yazilari.get(self.kalite.get(), self.kalite.get())))
 
         anahtar = dict(font=self._yazi(13), text_color=R["metin"], text_color_disabled=R["silik"],
                        progress_color=R["vurgu"], fg_color=R["cizgi"], button_color=R["metin"],
@@ -738,7 +795,8 @@ class Uygulama(ctk.CTk):
         self.uyumlu = ctk.BooleanVar(value=bool(self.ayar.get("uyumlu", False)))
         uy = ctk.CTkFrame(sec, fg_color="transparent")
         uy.grid(row=2, column=1, sticky="w", pady=(6, 2))
-        self.uyumlu_kutu = ctk.CTkSwitch(uy, text="Uyumlu (H.264)", variable=self.uyumlu, **anahtar)
+        self.uyumlu_kutu = ctk.CTkSwitch(uy, text="Uyumlu (H.264)", variable=self.uyumlu,
+                                         command=self._boyutlari_hesapla, **anahtar)
         self.uyumlu_kutu.pack(side="left")
         self.uyumlu_not = self._etiket(uy, "her cihazda açılır, en fazla 1080p", "silik", font=self._yazi(12))
         self.uyumlu_not.pack(side="left", padx=(4, 0))
@@ -861,6 +919,7 @@ class Uygulama(ctk.CTk):
             for e in etiketler:
                 e.pack(fill="x")
             self._ustune_gelince(satir, [yazi, *etiketler])
+        self._birakma_hedefi(self.son_liste)
 
     def _ustune_gelince(self, satir, icindekiler):
         """Fare satırın üstündeyken zemin hafifçe aydınlanır. İçteki parçaya geçerken
@@ -945,11 +1004,14 @@ class Uygulama(ctk.CTk):
                 meta = " · ".join(x for x in ("Oynatma listesi", f"{adet} video", ust) if x)
                 ilk = next((e for e in b.get("entries") or [] if e), {}) or {}
                 kapak = self._kapak_adresi(b) or self._kapak_adresi(ilk)
+                rozetler, sure, bilgi = [], "", None
             else:
-                meta = " · ".join(x for x in (b.get("uploader") or b.get("channel") or b.get("extractor_key", ""),
-                                              sure_yaz(b.get("duration"))) if x)
+                meta = b.get("uploader") or b.get("channel") or b.get("extractor_key", "")
                 kapak = self._kapak_adresi(b)
-            veri = {"no": no, "baslik": b.get("title") or url, "meta": meta, "resim": None}
+                rozetler, _ = video_rozetleri(b)
+                sure, bilgi = sure_yaz(b.get("duration")), b
+            veri = {"no": no, "baslik": b.get("title") or url, "meta": meta, "resim": None,
+                    "rozetler": rozetler, "sure": sure, "bilgi": bilgi}
             self._gonder("onizleme", veri)
             if kapak:
                 veri = dict(veri, resim=self._kapak_indir(kapak))
@@ -958,6 +1020,131 @@ class Uygulama(ctk.CTk):
         except Exception:
             if no == self.onizleme_no:
                 self._gonder("onizleme", {"no": no, "hata": True})
+
+    # ---- kalite başına dosya boyutu
+    def _boyutlari_hesapla(self):
+        """yt-dlp'ye her kalite için "hangi dosyaları seçerdin?" diye sorulur (indirmeden);
+        seçilen görüntü + sesin boyutları toplanır. Boyut yazmayan sitede boş kalır."""
+        self._kalite_yazilarini_ayarla({}, None)
+        if self.onizleme_bilgi:
+            threading.Thread(target=self._boyutlar_is, daemon=True,
+                             args=(self.onizleme_bilgi, self.uyumlu.get(), self.onizleme_no)).start()
+
+    def _boyutlar_is(self, bilgi, uyumlu, no):
+        import copy
+        import yt_dlp
+        boyutlar = {}
+        try:
+            for k in KALITELER:
+                sirala = (["vcodec:h264"] if uyumlu else []) + ([f"res:{k[:-1]}"] if k.endswith("p") else [])
+                s = {"quiet": True, "no_warnings": True, "logger": SessizGunluk(),
+                     "format": "bv*+ba[ext=m4a]/bv*+ba/b"}
+                if sirala:
+                    s["format_sort"] = sirala
+                with yt_dlp.YoutubeDL(s) as ydl:
+                    secilen = ydl.process_ie_result(copy.deepcopy(bilgi), download=False)
+                parcalar = secilen.get("requested_formats") or [secilen]
+                olculer = [f.get("filesize") or f.get("filesize_approx") for f in parcalar]
+                boyutlar[k] = sum(olculer) if all(olculer) else None
+                if no != self.onizleme_no:
+                    return
+        except Exception as e:
+            self._gonder("kayit", f"Boyut hesaplanamadı: {e}")
+            return
+        self._gonder("boyutlar", {"no": no, "boyutlar": boyutlar, "en": video_rozetleri(bilgi)[1]})
+
+    def _kalite_yazilarini_ayarla(self, boyutlar: dict, en_kisa: int | None):
+        self.kalite_yazilari = {k: f"{k}\n{kisa_boyut(boyutlar[k])}" if boyutlar.get(k) else k for k in KALITELER}
+        self.kalite_sekme.configure(values=list(self.kalite_yazilari.values()))
+        self.kalite_sekme.set(self.kalite_yazilari[self.kalite.get()])
+        for k in KALITELER[1:]:  # videoda olmayan kaliteler soluk
+            yok = en_kisa is not None and int(k[:-1]) > en_kisa
+            try:
+                self.kalite_sekme._buttons_dict[self.kalite_yazilari[k]].configure(
+                    text_color=RENK["silik"] if yok else RENK["metin"])
+            except Exception:
+                pass
+        self._kalite_durumu()
+
+    # ---- pano: link kopyalayıp programa dönünce şerit
+    def _pano_kontrol_iste(self, _=None):
+        if not self.pano_zamanlayici:
+            self.pano_zamanlayici = self.after(250, self._pano_kontrol)
+
+    def _pano_kontrol(self):
+        self.pano_zamanlayici = None
+        if self.smoke or self.indiriyor or not self.hazir:
+            return
+        try:
+            metin = self.clipboard_get().strip()
+        except Exception:
+            return
+        if not link_mi(metin) or metin in (self.link.get().strip(), self.pano_onerilen):
+            return
+        self.pano_onerilen = metin
+        self._onizleme_goster("pano", {"url": metin})
+
+    def _panodan_al(self, url):
+        self.link.delete(0, "end")
+        self.link.insert(0, url)
+        self.onizleme_son = ("bos", None)
+        self._onizleme_iste()
+        self._onizleme_baslat()
+
+    # ---- sürükle-bırak
+    def _birakma_hedefi(self, kok):
+        """Linkin bırakılabilmesi için pencere ve içindeki her parça kaydedilir
+        (Windows'ta her parça ayrı bir pencere sayılır)."""
+        if not self.dnd:
+            return
+        for w in [kok, *self._torunlar(kok)]:
+            if getattr(w, "_birakma_kayitli", False):
+                continue
+            try:
+                w.drop_target_register(DND_TEXT, DND_FILES)
+                w.dnd_bind("<<DropEnter>>", self._surukle_gir)
+                w.dnd_bind("<<DropLeave>>", self._surukle_cik)
+                w.dnd_bind("<<Drop>>", self._birak)
+                w._birakma_kayitli = True
+            except Exception:
+                pass
+
+    def _torunlar(self, w):
+        for c in w.winfo_children():
+            yield c
+            yield from self._torunlar(c)
+
+    def _surukle_gir(self, e):
+        self.link_kutu.configure(border_color=RENK["vurgu"])
+        return e.action
+
+    def _surukle_cik(self, e):
+        self.link_kutu.configure(border_color=RENK["cizgi"])
+        return e.action
+
+    def _birak(self, e):
+        self.link_kutu.configure(border_color=RENK["cizgi"])
+        url = None
+        veri = (e.data or "").strip()
+        if link_mi(veri):
+            url = veri
+        else:  # masaüstüne sürüklenmiş internet kısayolu (.url) da olabilir
+            for yol in self.tk.splitlist(veri):
+                if str(yol).lower().endswith(".url"):
+                    try:
+                        for satir in Path(yol).read_text(encoding="utf-8", errors="ignore").splitlines():
+                            if satir.upper().startswith("URL=") and link_mi(satir[4:].strip()):
+                                url = satir[4:].strip()
+                                break
+                    except Exception:
+                        pass
+                if url:
+                    break
+        if url and not self.indiriyor:
+            self._panodan_al(url)
+        elif not url:
+            self._durum_yaz("Bırakılan şey bir link değil.")
+        return e.action
 
     @staticmethod
     def _kapak_adresi(b: dict) -> str | None:
@@ -996,11 +1183,21 @@ class Uygulama(ctk.CTk):
         R = RENK
         for c in self.onizleme.winfo_children():
             c.destroy()
+        if durum != "pano":
+            self.onizleme_son = (durum, veri)
+        if durum in ("bos", "hata", "yukleniyor") and self.onizleme_bilgi:
+            self.onizleme_bilgi = None
+            self._kalite_yazilarini_ayarla({}, None)
+        if durum == "pano":
+            self._pano_seridi(veri["url"])
+            self._birakma_hedefi(self.onizleme)
+            return
         if durum in ("bos", "bekliyor", "hata"):
             yazi = {"bos": "Linki yapıştırınca videonun kapağı ve adı burada görünür.",
                     "bekliyor": "Program hazırlanıyor, bitince video bilgisi gelecek…",
                     "hata": "Bu linkten bilgi alınamadı. Yine de İndir'i deneyebilirsin."}[durum]
             self._etiket(self.onizleme, yazi, "silik", font=self._yazi(12), anchor="center").pack(expand=True)
+            self._birakma_hedefi(self.onizleme)
             return
         kapak = ctk.CTkFrame(self.onizleme, fg_color=R["yuzey2"], corner_radius=4,
                              width=ONIZLEME_BOYUT[0], height=ONIZLEME_BOYUT[1])
@@ -1010,14 +1207,45 @@ class Uygulama(ctk.CTk):
             self.onizleme_resim = ctk.CTkImage(light_image=veri["resim"], dark_image=veri["resim"],
                                                size=ONIZLEME_BOYUT)
             ctk.CTkLabel(kapak, text="", image=self.onizleme_resim).pack(fill="both", expand=True)
+        if veri and veri.get("sure"):  # süre rozeti kapağın sağ altında
+            ctk.CTkLabel(kapak, text=veri["sure"], font=self._yazi(11, kalin=True), text_color="#FFFFFF",
+                         fg_color="#0B0B0C", corner_radius=3, height=18, width=10).place(
+                relx=1.0, rely=1.0, x=-5, y=-5, anchor="se")
         yazi = ctk.CTkFrame(self.onizleme, fg_color="transparent")
         yazi.pack(side="left", fill="both", expand=True, padx=(4, 14), pady=14)
         if durum == "yukleniyor":
             self._etiket(yazi, "Video bilgisi alınıyor…", "soluk", font=self._yazi(13)).pack(fill="x")
+            self._birakma_hedefi(self.onizleme)
             return
         self._etiket(yazi, kisalt(veri["baslik"], 110), font=self._yazi(14, kalin=True), justify="left",
                      wraplength=400).pack(fill="x", anchor="w")
-        self._etiket(yazi, veri["meta"], "soluk", font=self._yazi(12)).pack(fill="x", anchor="w", pady=(4, 0))
+        # Kanal adı ve yanında rozetler (4K, 60 fps, HDR) tek satırda
+        alt = ctk.CTkFrame(yazi, fg_color="transparent")
+        alt.pack(fill="x", anchor="w", pady=(6, 0))
+        self._etiket(alt, kisalt(veri["meta"], 40), "soluk", font=self._yazi(12)).pack(side="left", padx=(0, 10))
+        for ad in veri.get("rozetler") or []:
+            ctk.CTkLabel(alt, text=ad, font=self._yazi(11, kalin=True), text_color=R["metin"],
+                         fg_color=R["cizgi"], corner_radius=3, height=20, width=10).pack(side="left", padx=(0, 6))
+        self._birakma_hedefi(self.onizleme)
+
+    def _pano_seridi(self, url: str):
+        """Önizleme alanında: "Panoda bir link var" + Yapıştır / Kapat."""
+        R = RENK
+        serit = ctk.CTkFrame(self.onizleme, fg_color="transparent")
+        serit.pack(fill="both", expand=True, padx=12, pady=12)
+        ctk.CTkFrame(serit, width=3, fg_color=R["vurgu"], corner_radius=0).pack(side="left", fill="y")
+        sag = ctk.CTkFrame(serit, fg_color="transparent")
+        sag.pack(side="right")
+        ctk.CTkButton(sag, text="Yapıştır", width=96, height=32, corner_radius=KOSE, fg_color=R["vurgu"],
+                      hover_color=R["vurgu_koyu"], text_color="#FFFFFF", font=self._yazi(12, kalin=True),
+                      command=lambda: self._panodan_al(url)).pack(side="right")
+        self._sade_dugme(sag, "Kapat", lambda: self._onizleme_goster(*self.onizleme_son), 72, 32).pack(
+            side="right", padx=(0, 6))
+        metin = ctk.CTkFrame(serit, fg_color="transparent")
+        metin.pack(side="left", fill="both", expand=True, padx=(14, 10))
+        self._etiket(metin, "PANODA BİR LİNK VAR", "silik", font=self._yazi(11, kalin=True)).pack(
+            fill="x", pady=(16, 2))
+        self._etiket(metin, kisalt(url, 58), "soluk", font=self._yazi(13)).pack(fill="x")
 
     def _yaz(self, metin: str):
         self.kayit.configure(state="normal")
@@ -1075,6 +1303,13 @@ class Uygulama(ctk.CTk):
         elif tur == "onizleme":
             if veri["no"] == self.onizleme_no:
                 self._onizleme_goster("hata" if veri.get("hata") else "dolu", veri)
+                yeni_bilgi = None if veri.get("hata") else veri.get("bilgi")
+                if yeni_bilgi is not self.onizleme_bilgi:  # kapak gelince tekrar hesaplama
+                    self.onizleme_bilgi = yeni_bilgi
+                    self._boyutlari_hesapla()
+        elif tur == "boyutlar":
+            if veri["no"] == self.onizleme_no and self.onizleme_bilgi:
+                self._kalite_yazilarini_ayarla(veri["boyutlar"], veri["en"])
         elif tur == "son":
             self._son_ekle(**veri)
             self.son_yol = veri.get("yol")
@@ -1090,6 +1325,7 @@ class Uygulama(ctk.CTk):
             self.indir_btn.ayarla("hazir", "İndir")
             if self.link.get().strip() and not self.smoke:  # hazırlanırken yapıştırılmış link
                 self._onizleme_baslat()
+            self._pano_kontrol()
             if self.smoke and self.smoke[2] in ("guncelle", "kart"):
                 pass  # _hazirla sürüm kontrolünden sonra kendisi devam eder
             elif self.smoke:
