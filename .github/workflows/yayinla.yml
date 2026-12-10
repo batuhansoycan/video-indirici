@@ -1,6 +1,14 @@
-# Yeni sürüm etiketi (ör. v1.0.1) gönderilince exe'yi derler ve GitHub Releases'a koyar.
+# Yeni sürüm etiketi (ör. v1.0.8) gönderilince sürümü GitHub Releases'a koyar.
 # Program açılışta bu sayfadaki son sürüme bakar, yeniyse sol altta kart gösterir.
-name: Exe derle ve yayınla
+#
+# Sürümde dört dosya olur:
+#   program.py    programın asıl kodu (video_indirici.py). Güncellemeler bunu indirir.
+#   program.json  sürüm, gereken çekirdek ve program.py'nin sha256'sı
+#   cekirdek.txt  exe'nin çekirdeği (baslatici.CEKIRDEK)
+#   VideoIndirici.exe  açıcı + gömülü kod. ÇEKİRDEK DEĞİŞMEDİYSE YENİDEN DERLENMEZ: önceki
+#                 sürümdeki exe birebir kopyalanır. Böylece exe'nin parmak izi aynı kalır ve
+#                 Defender her sürümde "ilk kez görülen imzasız program" kararı vermez (1.0.6 olayı).
+name: Sürümü yayınla
 
 on:
   push:
@@ -10,7 +18,7 @@ permissions:
   contents: write
 
 jobs:
-  derle:
+  yayinla:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,24 +34,62 @@ jobs:
           if [ "v$SURUM" != "$GITHUB_REF_NAME" ]; then
             echo "Koddaki SURUM ($SURUM) ile etiket ($GITHUB_REF_NAME) farklı"; exit 1
           fi
+          echo "SURUM=$SURUM" >> "$GITHUB_ENV"
+
+      - name: Çekirdek ve kod dosyaları
+        shell: bash
+        run: |
+          CEKIRDEK=$(grep -m1 '^CEKIRDEK = ' baslatici.py | grep -oE '[0-9]+' | head -1)
+          GEREKEN=$(grep -m1 '^GEREKEN_CEKIRDEK = ' video_indirici.py | grep -oE '[0-9]+' | head -1)
+          if [ -z "$CEKIRDEK" ] || [ -z "$GEREKEN" ] || [ "$GEREKEN" -gt "$CEKIRDEK" ]; then
+            echo "GEREKEN_CEKIRDEK ($GEREKEN) exe'nin CEKIRDEK'inden ($CEKIRDEK) büyük olamaz"; exit 1
+          fi
+          echo "CEKIRDEK=$CEKIRDEK" >> "$GITHUB_ENV"
+          mkdir -p kod dist
+          cp video_indirici.py kod/program.py
+          SHA=$(sha256sum kod/program.py | cut -d' ' -f1)
+          printf '{"surum": "%s", "cekirdek": %s, "sha256": "%s"}' "$SURUM" "$GEREKEN" "$SHA" > kod/program.json
+          printf '%s' "$CEKIRDEK" > kod/cekirdek.txt
+          cat kod/program.json
+
+      # Aynı çekirdekli son sürümün exe'si varsa onu al (yeniden derleme yok)
+      - name: Önceki exe (aynı çekirdek)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for ETIKET in $(gh release list --limit 30 --json tagName -q '.[].tagName'); do
+            rm -rf onceki && mkdir onceki
+            gh release download "$ETIKET" -p cekirdek.txt -D onceki 2>/dev/null || continue
+            if [ "$(cat onceki/cekirdek.txt)" = "$CEKIRDEK" ]; then
+              gh release download "$ETIKET" -p VideoIndirici.exe -D dist
+              echo "Exe $ETIKET sürümünden alındı (çekirdek $CEKIRDEK), derlenmeyecek."
+              echo "EXE_HAZIR=1" >> "$GITHUB_ENV"
+              break
+            fi
+          done
 
       - name: Gereksinimler
+        if: env.EXE_HAZIR != '1'
         run: python -m pip install -r requirements.txt
 
       # PyInstaller'ın hazır açıcısı (bootloader) zararlı yazılımlarda da çok kullanıldığı için
       # antivirüslerin yapay zekâ tahmini onu şüpheli buluyor (Wacatac.B!ml yanlış alarmı).
       # Açıcıyı burada kaynaktan derlemek exe'yi o kalıptan uzaklaştırıyor.
       - name: PyInstaller (açıcı kaynaktan derlenir)
+        if: env.EXE_HAZIR != '1'
         env:
           PYINSTALLER_COMPILE_BOOTLOADER: "1"
         run: python -m pip install --no-binary=pyinstaller pyinstaller
 
       - name: Exe derle
+        if: env.EXE_HAZIR != '1'
         run: python -m PyInstaller --noconfirm --clean VideoIndirici.spec
 
       # Defender virüs derse sürüm yayınlanmaz. DİKKAT: sadece imza tabanlı tespiti yakalar; bulut
       # yapay zekâsının çalıştırma anındaki kararını (Wacatac.B!ml) yakalamaz (1.0.6 olayı).
       - name: Windows Defender taraması
+        if: env.EXE_HAZIR != '1'
         shell: pwsh
         run: |
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
@@ -65,6 +111,7 @@ jobs:
           if ! grep -q '^- ' notlar.md; then
             echo "DEGISIKLIKLER.md içinde $GITHUB_REF_NAME bölümü yok"; exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" dist/VideoIndirici.exe \
+          sha256sum dist/VideoIndirici.exe
+          gh release create "$GITHUB_REF_NAME" dist/VideoIndirici.exe kod/program.py kod/program.json kod/cekirdek.txt \
             --title "Video İndirici $GITHUB_REF_NAME" \
             --notes-file notlar.md

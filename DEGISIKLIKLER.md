@@ -4,6 +4,13 @@ Her sürümün "- " ile başlayan maddeleri GitHub Releases açıklamasına konu
 programdaki "Yeni sürüm hazır" kartında gösterilir (ilk 4 madde). Kısa ve
 kullanıcının anlayacağı dilde yaz.
 
+## v1.0.7
+- Yepyeni koyu arayüz: link yapıştırınca kapak, süre ve kalite rozetleri; her kalitenin kaç MB tutacağı görünür
+- İndirme kuyruğu: art arda link ekle, biri bitince sıradaki başlar; hata verenleri "Tekrar dene"
+- İndir düğmesi ilerlemeyi, hızı ve kalan süreyi gösterir; bitince bildirim ve ses
+- Linki pencereye sürükle-bırak ya da kopyalayıp programa dön: "Panoda bir link var" şeridi çıkar
+- Bundan sonraki güncellemeler küçük ve hızlı: exe değişmeden sadece program kodu iner
+
 ## v1.0.6
 - Kalite seçimi: En yüksek, 1440p, 1080p, 720p veya 480p (seçimin hatırlanır)
 - "Uyumlu (H.264)" seçeneği: video her cihazda açılır (telefon, TV, WhatsApp), en fazla 1080p

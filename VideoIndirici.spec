@@ -1,6 +1,10 @@
 # PyInstaller yapılandırması — tek dosyalık VideoIndirici.exe üretir.
 # Derleme:  pyinstaller VideoIndirici.spec
 #
+# Giriş noktası baslatici.py (açıcı). video_indirici.py exe'ye "gömülü kod" olarak girer;
+# yeni sürümler bu dosyanın GitHub'dan inen kopyasıyla gelir, exe aynı kalır.
+# Exe'ye yeni bir kütüphane eklersen baslatici.CEKIRDEK ve video_indirici.GEREKEN_CEKIRDEK'i artır.
+#
 # Önemli hile: yt-dlp exe'nin İÇİNE konmaz; program onu çalışırken GitHub'dan
 # indirip günceller. Ama yt-dlp'nin ihtiyaç duyduğu Python modüllerinin (ssl,
 # sqlite3, xml, requests, websockets…) exe'de bulunması gerekir. Bu yüzden
@@ -13,7 +17,9 @@ gizli = (
     + collect_submodules("yt_dlp_ejs")
     + collect_submodules("websockets")
     + collect_submodules("Cryptodome")
-    + ["requests", "urllib3", "certifi", "brotli", "mutagen",
+    + ["video_indirici", "tkinterdnd2", "winsound", "winreg", "hashlib", "importlib.util",
+       "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont",
+       "requests", "urllib3", "certifi", "brotli", "mutagen",
        # yt-dlp'nin ileride kullanabileceği standart kütüphane parçaları
        "sqlite3", "xml.etree.ElementTree", "http.cookiejar", "ctypes", "ctypes.wintypes",
        "hmac", "uuid", "secrets", "asyncio", "email.utils", "html.parser", "netrc",
@@ -22,7 +28,7 @@ gizli = (
 )
 
 a = Analysis(
-    ["video_indirici.py"],
+    ["baslatici.py"],
     hiddenimports=gizli,
     datas=collect_data_files("customtkinter") + collect_data_files("certifi") + [("simge.ico", ".")],
     excludes=["numpy", "PyInstaller"],  # PIL lazım: önizleme kapak resmi

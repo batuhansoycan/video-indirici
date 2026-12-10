@@ -9,10 +9,15 @@ Linki yapıştır, en yüksek kalitede indirsin. Windows için basit bir masaüs
 
 - **İlk açılış biraz sürer:** Program ihtiyaç duyduğu araçları (ffmpeg, Deno, yt-dlp, toplam ~150 MB) bir kereliğine indirir.
 - **Windows uyarı verebilir:** "Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** de. Exe imzasız olduğu için bu uyarı çıkıyor.
-- **Güncelleme:** Yeni sürüm çıktığında pencerenin sol altında **"Yeni sürüm hazır"** kartı çıkar. **Güncelle**'ye basman yeterli.
+- **Güncelleme:** Yeni sürüm çıktığında pencerenin sol altında **"Yeni sürüm hazır"** kartı çıkar. **Güncelle**'ye basman yeterli. Güncellemeler küçüktür: exe değişmez, sadece program kodu iner (birkaç yüz KB).
 - **Kaldırma:** Ayarlar → Uygulamalar (veya Denetim Masası → Program ekle veya kaldır) listesinde **Video İndirici**'yi bulup **Kaldır** de. Program, kısayolları, indirdiği araçlar ve ayarları silinir; indirdiğin videolara dokunulmaz. Yönetici izni gerekmez.
 
 ## Özellikler
+- Linki yapıştırınca önizleme: kapak, süre, kanal ve 4K / 60 fps / HDR rozetleri
+- Her kalitenin kaç MB tutacağı, indirmeden önce sekmelerde görünür
+- İndirme kuyruğu: art arda link ekle, biri bitince sıradaki başlar; program kapanınca sıra saklanır
+- Linki pencereye sürükle-bırak ya da kopyalayıp programa dön ("Panoda bir link var" şeridi)
+- İndirme bitince bildirim ve ses (ses Ayrıntılar'dan kapatılabilir)
 - Video: sunulan en yüksek çözünürlük (4K/8K dahil), MP4
 - Kalite sınırı: 1440p / 1080p / 720p / 480p (daha küçük dosya); dikey videolarda da doğru çalışır
 - Uyumlu (H.264) seçeneği: her cihazda açılan biçim, en fazla 1080p
@@ -31,7 +36,7 @@ Linki yapıştır, en yüksek kalitede indirsin. Windows için basit bir masaüs
 pip install -r requirements.txt
 python video_indirici.py
 ```
-Exe'yi derlemek için: `pip install pyinstaller` ve ardından `pyinstaller VideoIndirici.spec`
+Exe'yi derlemek için: `pip install pyinstaller` ve ardından `pyinstaller VideoIndirici.spec`. Exe'nin giriş noktası `baslatici.py`; nasıl çalıştığı `GELISTIRME.md`'de.
 
 ## Sorumluluk
 Kişisel kullanım içindir. Yalnızca hakkına sahip olduğun ya da indirilmesine izin verilen içerikleri indir. Sitelerin kullanım şartlarına ve telif haklarına uymak kullanıcının sorumluluğundadır.

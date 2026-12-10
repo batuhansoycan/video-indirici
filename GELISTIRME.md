@@ -6,7 +6,8 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 | Dosya | Görevi |
 |---|---|
 | `video_indirici.py` | Tüm program (CustomTkinter arayüzü + yt-dlp yönetimi). `SURUM` sabiti sürüm numarasıdır. |
-| `VideoIndirici.spec` | PyInstaller yapılandırması, tek dosyalık exe üretir |
+| `baslatici.py` | Exe'nin giriş noktası (açıcı). İndirilmiş kod sağlamsa onu, değilse exe'deki gömülü kodu çalıştırır. `CEKIRDEK` = exe'nin sürümü. |
+| `VideoIndirici.spec` | PyInstaller yapılandırması, tek dosyalık exe üretir (giriş: `baslatici.py`, `video_indirici.py` gömülü) |
 | `.github/workflows/yayinla.yml` | `v*` etiketi gönderilince exe'yi derleyip Releases'a koyar |
 | `simge.ico` / `araclar/simge_uret.py` | Program simgesi ve onu üreten betik |
 
@@ -46,7 +47,8 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 1. `video_indirici.py` içindeki `SURUM` değerini artır (ör. `1.0.3`). Ardından `DEGISIKLIKLER.md`'ye `## v1.0.3` bölümünü ve kullanıcı dilinde "- " maddelerini ekle. Bölüm yoksa iş akışı durur. Bu maddeler programdaki kartta görünür.
 2. Değişikliği commit edip push et.
 3. Etiketi oluşturup gönder: `git tag v1.0.1` ve ardından `git push origin v1.0.1`.
-4. GitHub Actions exe'yi derleyip Releases'a koyar (~3 dk). Etiket ile `SURUM` farklıysa iş akışı durur.
+4. GitHub Actions sürümü Releases'a koyar: `program.py`, `program.json`, `cekirdek.txt` ve exe. Çekirdek değişmediyse exe derlenmez, önceki sürümün exe'si birebir kopyalanır (aşağıda "Sabit exe"). Etiket ile `SURUM` farklıysa iş akışı durur.
+   - Kod exe'de olmayan bir modül kullanmaya başladıysa: spec'e ekle, `baslatici.CEKIRDEK` ve `video_indirici.GEREKEN_CEKIRDEK`'i birlikte artır (yeni exe derlenir).
 5. Programı kullananlar bir sonraki açılışta sol altta "Yeni sürüm hazır" kartını görür.
 
 ## Sürümler
@@ -61,6 +63,7 @@ Kullanıcıya yönelik açıklama README.md'de. Bu dosyada kararlar, iç yapı v
 
 - **v1.0.6:** Kalite seçimi + Uyumlu (H.264). Defender yanlış alarmına karşı: exe'ye dosya bilgileri (spec'te `VSVersionInfo`, sürüm SURUM'dan okunur), CI'da açıcı kaynaktan derleniyor (`PYINSTALLER_COMPILE_BOOTLOADER=1`, `--no-binary=pyinstaller`), yayından önce Defender taraması (virüs derse release oluşmaz).
 - **v1.0.5:** "Program ekle veya kaldır" listesine kayıt ve `--kaldir` ile kaldırma eklendi (kullanıcı listede görmediğini sordu).
+- **v1.0.7:** Yeni koyu arayüz (21st.dev sunumundan beş öneri: kuyruk, ilerleyen düğme, zengin önizleme + boyut, pano + sürükle-bırak, bitti bildirimi; küçük dokunuşlar) + sabit exe / indirilen kod yapısı (çekirdek 1). Exe'ye Pillow ve tkinterdnd2 girdi.
 
 ## Kararlar
 - **2026-12-07:**
@@ -103,6 +106,16 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Arayüz:** ekran görüntüsü (Kalite menüsü + Uyumlu kutusu, Video'nun altında) ✓. `kodek_adi` birim denemesi ✓. Exe dosya bilgileri (Türkçe harfler doğru) ✓, yerel derleme Defender temiz ✓.
 - **CI exe'si (yayındaki, sha256 4334bd9c…, digest ile aynı):** Açıcı kaynaktan derlendi, CI Defender adımı uyarısız geçti (temiz), yerelde tanım 1.463.655 ile temiz ✓. Dosya bilgileri doğru ✓. Gizli açılış testi: program + yt-dlp yüklendi ✓. Gerçek YouTube indirmesi hâlâ ev ağındaki önbellek sorunu yüzünden yapılamadı → **kullanıcının iş bilgisayarında doğrulanacak**.
 
+## Test kaydı (v1.0.7, 2026-12-11)
+Yerel exe 26,8 MB; testler yalıtılmış klasörde (`VIDEO_INDIRICI_*` + `APPDATA`), kullanıcının kurulumuna dokunulmadı.
+- **Açıcı, 7 durum ✓:** gömülü 1.0.7 · indirilen 1.0.8 · içe aktarmada çöken 1.0.9 → bozuk + gömülü · pencere kurulurken çöken 1.0.9 → bozuk + yeniden açılış gömülü · sha256 tutmuyor → gömülü · işaret kalmış/işlem ölü → bozuk · işaret var/işlem canlı → indirilen yüklendi. Hepsinde gerçek MP3 indirildi.
+- **Güncelleme türü ✓:** çekirdek-1 sürüm → kod, çekirdek-2 sürüm → exe, Python'la açık → exe (uygulanmaz).
+- **Uçtan uca kod güncellemesi (sahte GitHub):** 1.0.7 exe → program.py indi, sha doğru → yeniden açıldı → kendini kurdu, kısayol → kurulu kopya 1.0.8 (kaldırma kaydındaki DisplayVersion) ✓. İlk denemede 1.0.7 çıktı (açılış işareti hatası, "Sabit exe" bölümünde), düzeltmeden sonra ✓.
+- **İlk kurulumda sessiz kod indirme ✓:** 7 sn'de indi, süreçler aynı kaldı (yeniden başlamadı). Son değişiklikten sonra uçtan uca güncelleme ve gömülü indirme yeniden denendi ✓.
+- **Arayüz (Python) ✓:** ilerleyen düğme, bitti kartı, Ayrıntılar + ses anahtarı, satır vurgusu, önizleme rozetleri + kalite boyutları (Uyumlu açıkken H.264 boyutları), pano şeridi, bırakma, kuyruk (3 link: 2 indi, bozuk link hata + Tekrar dene), iptal → Tekrar dene (.part'tan devam), kapanınca sıranın saklanması ve açılışta devam.
+- **Ekran görüntüsü yöntemi:** pencere saydam (`-alpha 0`) + `PrintWindow`. İlk denemede `ImageGrab` arkada kalan pencere yerine kullanıcının ekranını yakaladı (görüntüler silindi); ekran dışına taşınan pencere ise çizilmiyor.
+- **Windows bildirimi:** ilk sürüm `False` döndü (ctypes tipleri tanımsız + önce NIM_MODIFY); `WinDLL` + argtypes ile düzeldi ✓.
+
 ## Olay: 1.0.6 Defender karantinası (2026-12-07, 23:52)
 - **Ne oldu:** Kullanıcı kendi bilgisayarında karttan 1.0.4 → 1.0.6 güncelledi. Defender gerçek zamanlı koruma: önce `.new.part`'a (yarım dosya), sonra çalışan 1.0.6'ya `Trojan:Win32/Wacatac.B!ml` dedi, işlemi kapattı, exe'yi karantinaya aldı. Kurulum klasöründe sadece `.old` (1.0.4) kaldı, kısayol boşa çıktı.
 - **Neden yakalanamadı:** `MpCmdRun -Scan` hem CI'da hem yerelde aynı dosyaya "temiz" dedi. Tespit, dosya ilk kez çalışırken bulut yapay zekâsından geliyor ("block at first sight"); komut satırı taraması bunu üretmiyor. Yani CI'daki Defender adımı sadece imza tabanlı tespitleri yakalar. Açıcıyı kaynaktan derlemek ve dosya bilgileri eklemek de yetmedi.
@@ -116,7 +129,18 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Yayın:** üç paket bitince tek sürüm v1.0.7.
 - **Defender:** "sabit exe + GitHub'dan inen program kodu" yapısı v1.0.7 ile kurulur (aşağıdaki öneri). Microsoft bildirimi gönderilmez.
 
-## Defender çözümü: seçenekler ve öneri (2026-12-08, kullanıcı düşünecek)
+## Sabit exe + indirilen kod (v1.0.7)
+- **Amaç:** Her sürümde yeni imzasız exe çıkınca Defender'ın bulut yapay zekâsı onu karantinaya alabiliyor (1.0.6). Artık exe sabit; yeni sürüm = yeni `program.py`.
+- **Release dosyaları:** `program.py` (= video_indirici.py), `program.json` (`surum`, `cekirdek` = GEREKEN_CEKIRDEK, `sha256`), `cekirdek.txt`, `VideoIndirici.exe`.
+- **CI:** önceki sürümlerden `cekirdek.txt`'si aynı olanın exe'si birebir kopyalanır (derleme yok, parmak izi aynı). Çekirdek değiştiyse derlenir + Defender taraması. `GEREKEN_CEKIRDEK > CEKIRDEK` ise iş durur.
+- **Açılış (`baslatici.main`):** kod klasörü `%LOCALAPPDATA%\VideoIndirici\kod`. program.py şu koşullarla yüklenir: cekirdek ≤ CEKIRDEK, sha256 tutuyor, bozuk değil, sürümü gömülüden yeni. Exe'deki modül aynı adı taşıdığı için indirilen dosya `importlib.util.spec_from_file_location` ile yüklenir (normal import hep gömülüyü bulur).
+- **Güvenlik ağı:** yüklemeden önce `deneniyor.txt` ("sürüm işlemNo") yazılır, pencere kurulunca (`acilis_tamam`) silinir. İçe aktarma hatası → bozuk + gömülü. Pencere kurulurken hata → bozuk + program yeniden açılır (gömülü). İşaret kalmış ve o işlem ölmüşse → bozuk. İşlem yaşıyorsa (program aynı anda iki kez açıldı) dokunulmaz.
+  - **Hata/ders (testte yakalandı):** kendini kurma yolu pencere açmadan döndüğü için işaret kalıyordu; kurulu kopya sağlam 1.0.8'i bozuk sayıp gömülü 1.0.7'yi açtı. Gerçekte yeni exe'yi indirip açan herkeste olurdu. Düzeltme: `bagimsiz_baslat` başka kopya açmadan önce ve `main()` düzgün dönünce `acilis_tamam`.
+- **Güncelleme türü (`_program_surum_kontrol`):** release'te program.py + program.json var ve json'daki cekirdek ≤ çalışan exe'nin CEKIRDEK'i → "kod" (program.py.new indir → sha256 → `compile` → yerine koy → json yaz → yeniden aç). Değilse "exe" (eski yol). Bozuk işaretli sürüm tekrar önerilmez. Python'la açıkken (CEKIRDEK yok) güncelleme yapılmaz.
+- **İlk kurulum:** exe GitHub'dan yeni indirilip kurulunca (`--kuruldu`) son kod sessizce iner, bir sonraki açılışta geçer (kart yok, yeniden başlama yok). Gerekçe: CI exe'yi kopyaladığı için yeni indirilen exe'nin gömülü kodu eski olabilir.
+- **Test ortamı:** `VIDEO_INDIRICI_API=http://127.0.0.1:PORT` sahte GitHub (`python -m http.server` ile `repos/<repo>/releases/latest` dosyası).
+
+## Defender çözümü: seçenekler ve öneri (2026-12-08; 2026-12-11 karar: sabit exe)
 - **Durum:** latest = v1.0.5 (temize çıktı, iki bilgisayarda çalışıyor). v1.0.6 pre-release (kalite seçimi + H.264 hazır, ama Defender çalışınca karantinaya alıyor). Bu bilgisayarda 1.0.6 dosyası hash'ten tanınıp kilitleniyor (okunamıyor).
 - **Hazırlanan Microsoft bildirimi (gönderilmedi):** Masaüstü `Microsoft_bildirim/` → `VideoIndirici_1.0.6.zip` (AES, şifre `infected`; exe diske yazılmadan GitHub'dan pyzipper ile akıtıldı, sha256 4334bd9c…) + `form_metni.txt` (alanlar + İngilizce açıklama). Form: microsoft.com/en-us/wdsi/filesubmission, giriş zorunlu değil, "Software developer", "Incorrectly detected as malware/malicious", en fazla 50 MB. Yapı değişirse bu bildirime gerek kalmaz (silinebilir).
 - **İmzalama araştırması (web, 2026-12-08):**

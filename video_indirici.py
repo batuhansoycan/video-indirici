@@ -39,8 +39,16 @@ except Exception:
     TkinterDnD = None
     _DND_TABANI = ()
 
-SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.6"  # ortam değişkeni sadece test için
+SURUM = os.environ.get("VIDEO_INDIRICI_SURUM") or "1.0.7"  # ortam değişkeni sadece test için
 REPO = "batuhansoycan/video-indirici"
+# Bu kodun çalışması için exe'nin en az hangi çekirdekte olması gerektiği (baslatici.CEKIRDEK).
+# Exe'ye yeni bir kütüphane eklendiyse ve kod onu kullanıyorsa ikisini birlikte artır.
+GEREKEN_CEKIRDEK = 1
+# Exe'den açılınca açıcı (baslatici.py) bunları doldurur; Python'la açılınca böyle kalır.
+CEKIRDEK = None
+KOD_KAYNAGI = "python"
+BASLATICI = None
+GITHUB_API = os.environ.get("VIDEO_INDIRICI_API", "https://api.github.com")  # test: sahte sunucu
 APP_ADI = "Video İndirici"
 EXE_ADI = "VideoIndirici.exe"
 
@@ -89,7 +97,7 @@ def dosya_indir(url: str, hedef: Path, ilerleme=None) -> None:
 
 def github_son_surum(repo: str) -> dict | None:
     try:
-        with http_istek(f"https://api.github.com/repos/{repo}/releases/latest", 10) as r:
+        with http_istek(f"{GITHUB_API}/repos/{repo}/releases/latest", 10) as r:
             return json.load(r)
     except Exception:
         return None
@@ -146,7 +154,11 @@ def ayar_yaz(ayar: dict) -> None:
 def bagimsiz_baslat(exe: Path, *argumanlar: str) -> None:
     """Exe'yi bizden bağımsız yeni bir program olarak açar.
     PYINSTALLER_RESET_ENVIRONMENT olmadan yeni exe bizim alt işlemimiz sanılır
-    ve biz kapanınca bozulur (PyInstaller ≥6.9 kuralı)."""
+    ve biz kapanınca bozulur (PyInstaller ≥6.9 kuralı).
+    Önce açıcıya "bu kod sağlam" denir: yoksa yeni açılan kopya bizim yarım kalmış
+    açılış işaretimizi görüp bu sürümü bozuk sayabilir (kendini kurma yolu)."""
+    if BASLATICI:
+        BASLATICI.acilis_tamam()
     subprocess.Popen([str(exe), *argumanlar], close_fds=True,
                      env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
 
@@ -1734,7 +1746,8 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         try:
             import yt_dlp
             kaynak = "güncel tek dosya" if zip_yolu.exists() else "bilgisayardaki kurulum"
-            self._gonder("kayit", f"Program {SURUM} · yt-dlp {yt_dlp.version.__version__} ({kaynak})")
+            self._gonder("kayit", f"Program {SURUM} ({KOD_KAYNAGI} kod, çekirdek {CEKIRDEK}) · "
+                                  f"yt-dlp {yt_dlp.version.__version__} ({kaynak})")
             return True
         except Exception as e:
             self._gonder("kayit", f"HATA: yt-dlp yüklenemedi: {e}")
@@ -1749,14 +1762,36 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
             Path(sys.executable + ".old").unlink(missing_ok=True)
 
     def _program_surum_kontrol(self):
+        """Yeni sürüm var mı? İki tür güncelleme var:
+        - kod: sadece program.py iner (exe aynı kalır; Defender'a yeni exe gitmez),
+        - exe: yeni sürüm bu exe'de olmayan bir şey istiyorsa (çekirdek) exe değişir."""
         son = github_son_surum(REPO)
-        if not son or surum_sayi(son.get("tag_name", "")) <= surum_sayi(SURUM):
+        etiket = (son or {}).get("tag_name", "")
+        if not son or surum_sayi(etiket) <= surum_sayi(SURUM):
             return
-        varlik = next((a for a in son.get("assets", []) if a["name"] == EXE_ADI), None)
-        if not varlik:
+        varliklar = {a["name"]: a["browser_download_url"] for a in son.get("assets", [])}
+        yeni = {"etiket": etiket, "notlar": surum_notlari(son.get("body", ""))}
+        if CEKIRDEK and "program.py" in varliklar and "program.json" in varliklar:
+            try:
+                with http_istek(varliklar["program.json"], 15) as r:
+                    bilgi = json.load(r)
+                if bilgi.get("surum") == etiket.lstrip("v") and int(bilgi.get("cekirdek", 999)) <= CEKIRDEK:
+                    if BASLATICI and BASLATICI.bozuk_surum() == bilgi["surum"]:
+                        return  # bu sürüm bu bilgisayarda açılamadı; bir sonrakini bekle
+                    yeni.update(tur="kod", url=varliklar["program.py"], bilgi=bilgi)
+            except Exception as e:
+                self._gonder("kayit", f"Sürüm bilgisi okunamadı: {e}")
+        if "tur" not in yeni:
+            if EXE_ADI not in varliklar:
+                return
+            yeni.update(tur="exe", url=varliklar[EXE_ADI])
+        self.yeni_surum = yeni
+        if self.kuruldu and yeni["tur"] == "kod" and not self.smoke:
+            # Az önce kuruldu (exe GitHub'dan yeni indirildi ama içindeki kod eski olabilir):
+            # son kodu sessizce al, bir sonraki açılışta devreye girer. Kart çıkmaz.
+            self._gonder("kayit", f"Kurulumla birlikte son sürüm ({etiket}) alınıyor…")
+            self._kod_guncelle_is(yeniden_ac=False)
             return
-        self.yeni_surum = {"etiket": son["tag_name"], "url": varlik["browser_download_url"],
-                           "notlar": surum_notlari(son.get("body", ""))}
         self._gonder("kayit", f"Yeni sürüm var: {son['tag_name']} (şu an {SURUM}).")
         self._gonder("yeni_surum", self.yeni_surum)
 
@@ -1774,6 +1809,9 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
         threading.Thread(target=self._program_guncelle_is, daemon=True).start()
 
     def _program_guncelle_is(self):
+        if self.yeni_surum.get("tur") == "kod":
+            self._kod_guncelle_is()
+            return
         exe = Path(sys.executable)
         yeni = exe.with_name(exe.name + ".new")
         eski = exe.with_name(exe.name + ".old")
@@ -1791,6 +1829,38 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
             self._gonder("kayit", f"Güncelleme başarısız: {e}")
             self._gonder("durum", "Güncelleme yapılamadı – GitHub'dan elle indirebilirsin.")
             self._gonder("bitti")  # İNDİR düğmesi tekrar kullanılabilsin
+
+    def _kod_guncelle_is(self, yeniden_ac: bool = True):
+        """Sadece program kodunu günceller: indir → sha256 ve sözdizimi kontrolü → yerine koy →
+        yeniden aç. Yeni kod açılamazsa açıcı onu bozuk işaretler ve exe'deki koda döner."""
+        import hashlib
+        klasor = ARAC_KLASORU / "kod"
+        yeni = klasor / "program.py.new"
+        bilgi = self.yeni_surum["bilgi"]
+        try:
+            klasor.mkdir(parents=True, exist_ok=True)
+            dosya_indir(self.yeni_surum["url"], yeni, self._oran_gonder("Yeni sürüm indiriliyor…"))
+            veri = yeni.read_bytes()
+            if hashlib.sha256(veri).hexdigest() != bilgi.get("sha256"):
+                raise ValueError("indirilen dosya bozuk (sha256 tutmuyor)")
+            compile(veri, "program.py", "exec")  # sözdizimi hatası varsa yerine koyma
+            os.replace(yeni, klasor / "program.py")
+            (klasor / "program.json").write_text(json.dumps(bilgi, ensure_ascii=False), encoding="utf-8")
+            if BASLATICI and BASLATICI.bozuk_surum() == bilgi["surum"]:
+                (klasor / "bozuk.txt").unlink(missing_ok=True)
+            if not yeniden_ac:
+                self._gonder("kayit", f"Son sürüm alındı ({bilgi['surum']}), bir sonraki açılışta geçerli.")
+                return
+            bagimsiz_baslat(Path(sys.executable))
+            self._gonder("kapat")
+        except Exception as e:
+            yeni.unlink(missing_ok=True)
+            if not yeniden_ac:
+                self._gonder("kayit", f"Son sürüm alınamadı: {e}")
+                return
+            self._gonder("kayit", f"Güncelleme başarısız: {e}")
+            self._gonder("durum", "Güncelleme yapılamadı – GitHub'dan elle indirebilirsin.")
+            self._gonder("bitti")
 
     # ---- indirme
     def indir(self):
@@ -1970,10 +2040,10 @@ class Uygulama(ctk.CTk, *_DND_TABANI):
                                    "hata": hata})
 
 
-if __name__ == "__main__":
+def main():
     if "--kaldir" in sys.argv:
         kaldir()
-        sys.exit(0)
+        return
     if "--smoke" in sys.argv:
         i = sys.argv.index("--smoke")
         uygulama = Uygulama(smoke=sys.argv[i + 1:i + 5])
@@ -1981,6 +2051,12 @@ if __name__ == "__main__":
             uygulama.withdraw()
     else:
         if DONDURULMUS and "--kuruldu" not in sys.argv and kendini_kur():
-            sys.exit(0)  # kurulu kopya açıldı, bu kopya kapanır
+            return  # kurulu kopya açıldı, bu kopya kapanır
         uygulama = Uygulama(kuruldu="--kuruldu" in sys.argv)
+    if BASLATICI:  # pencere kuruldu: açıcıya "bu kod sağlam açıldı" de
+        BASLATICI.acilis_tamam()
     uygulama.mainloop()
+
+
+if __name__ == "__main__":
+    main()
