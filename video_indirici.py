@@ -349,9 +349,9 @@ def boyut_yaz(b) -> str:
         return "?"
     for birim in ("B", "KB", "MB", "GB"):
         if b < 1024:
-            return f"{b:.1f} {birim}"
+            return f"{b:.1f} {birim}".replace(".", ",")
         b /= 1024
-    return f"{b:.1f} TB"
+    return f"{b:.1f} TB".replace(".", ",")
 
 
 def sure_yaz(saniye) -> str:
@@ -388,6 +388,189 @@ RENK = {
 KOSE = 6
 ONIZLEME_BOYUT = (160, 90)  # kapak resmi (16:9)
 
+# Windows'un kendi simge yazı tipi (Windows 11: Segoe Fluent Icons, 10: Segoe MDL2 Assets).
+# İkisinde de kod noktaları aynı. Yoksa düğmeler simgesiz kalır.
+SIMGE_DOSYALARI = [Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / ad
+                   for ad in ("SegoeIcons.ttf", "segmdl2.ttf")]
+SIMGE = {"yapistir": 0xE77F, "klasor": 0xE8B7, "degistir": 0xE70F, "goster": 0xE838,
+         "iptal": 0xE711, "oynat": 0xE768, "ileri": 0xE76C, "geri": 0xE76B}
+
+
+def simge_resmi(kod: int, boyut=14, renk="#ECECEE"):
+    """Simge yazı tipindeki bir işareti CTkImage yapar (4 kat büyük çizilir, keskin kalsın)."""
+    yol = next((y for y in SIMGE_DOSYALARI if y.exists()), None)
+    if not yol:
+        return None
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        px = boyut * 4
+        resim = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        ImageDraw.Draw(resim).text((px / 2, px / 2), chr(kod), font=ImageFont.truetype(str(yol), px),
+                                   fill=renk, anchor="mm")
+        return ctk.CTkImage(light_image=resim, dark_image=resim, size=(boyut, boyut))
+    except Exception:
+        return None
+
+
+def pencere_tutamaci(pencere) -> int:
+    import ctypes
+    return ctypes.windll.user32.GetParent(pencere.winfo_id())
+
+
+def koyu_baslik_cubugu(pencere, renk_hex: str) -> None:
+    """Pencerenin başlık çubuğunu koyu yapar. Windows 11'de rengi de arayüzle aynı olur."""
+    try:
+        import ctypes
+        hwnd = pencere_tutamaci(pencere)
+        dwm = ctypes.windll.dwmapi
+        acik = ctypes.c_int(1)
+        for ozellik in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (19: eski Windows 10)
+            if dwm.DwmSetWindowAttribute(hwnd, ozellik, ctypes.byref(acik), 4) == 0:
+                break
+        r, g, b = (int(renk_hex[i:i + 2], 16) for i in (1, 3, 5))
+        renk = ctypes.c_int(r | g << 8 | b << 16)  # COLORREF = 0x00BBGGRR
+        dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(renk), 4)  # DWMWA_CAPTION_COLOR (Win 11)
+    except Exception:
+        pass
+
+
+def gorev_cubugunu_yak(pencere) -> None:
+    """Pencere küçükken görev çubuğundaki simgeyi, pencere öne gelene kadar turuncu yakar."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class FLASHWINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                        ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+        bilgi = FLASHWINFO(ctypes.sizeof(FLASHWINFO), pencere_tutamaci(pencere), 0x3 | 0xC, 3, 0)
+        ctypes.windll.user32.FlashWindowEx(ctypes.byref(bilgi))  # FLASHW_ALL | FLASHW_TIMERNOFG
+    except Exception:
+        pass
+
+
+def windows_bildirimi(pencere, baslik: str, metin: str, ikon: Path) -> bool:
+    """Ekranın sağ altında Windows bildirimi gösterir. Bildirim alanına geçici bir simge
+    eklenir (Windows bildirimi ona bağlar), birkaç saniye sonra kaldırılır."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class NOTIFYICONDATAW(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT),
+                        ("uFlags", wintypes.UINT), ("uCallbackMessage", wintypes.UINT),
+                        ("hIcon", wintypes.HICON), ("szTip", wintypes.WCHAR * 128),
+                        ("dwState", wintypes.DWORD), ("dwStateMask", wintypes.DWORD),
+                        ("szInfo", wintypes.WCHAR * 256), ("uVersion", wintypes.UINT),
+                        ("szInfoTitle", wintypes.WCHAR * 64), ("dwInfoFlags", wintypes.DWORD),
+                        ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wintypes.HICON)]
+        # Kendi kopyalarımız: tipleri tanımlamak programın başka yerlerini etkilemesin
+        shell = ctypes.WinDLL("shell32")
+        user32 = ctypes.WinDLL("user32")
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                      ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.DestroyIcon.argtypes = [wintypes.HICON]
+        shell.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+        hicon = user32.LoadImageW(None, str(ikon), 1, 0, 0, 0x10 | 0x40)  # IMAGE_ICON, dosyadan
+        veri = NOTIFYICONDATAW()
+        veri.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+        veri.hWnd = pencere_tutamaci(pencere)
+        veri.uID = 7
+        veri.uFlags = 0x2 | 0x4 | 0x10  # NIF_ICON | NIF_TIP | NIF_INFO
+        veri.hIcon = hicon
+        veri.hBalloonIcon = hicon
+        veri.szTip = APP_ADI
+        veri.szInfoTitle = baslik[:63]
+        veri.szInfo = metin[:255]
+        veri.dwInfoFlags = 0x4 | 0x20  # NIIF_USER | NIIF_LARGE_ICON: programın simgesi
+        shell.Shell_NotifyIconW(2, ctypes.byref(veri))  # öncekinden kalmışsa kaldır
+        tamam = bool(shell.Shell_NotifyIconW(0, ctypes.byref(veri)))  # NIM_ADD
+
+        def kaldir_():
+            shell.Shell_NotifyIconW(2, ctypes.byref(veri))  # NIM_DELETE
+            if hicon:
+                user32.DestroyIcon(hicon)
+        pencere.after(12000, kaldir_)
+        return tamam
+    except Exception:
+        return False
+
+
+def kalan_sure_yaz(saniye) -> str:
+    if saniye is None:
+        return ""
+    s = int(saniye)
+    if s < 60:
+        return f"{s} sn kaldı"
+    if s < 3600:
+        return f"{s // 60} dk kaldı"
+    return f"{s // 3600} sa {s % 3600 // 60} dk kaldı"
+
+
+class IlerleyenDugme(ctk.CTkCanvas):
+    """Ana düğme. İndirirken içi soldan sağa dolar, üstünde yüzde, hız ve kalan süre yazar.
+    Durumlar: pasif (hazırlanıyor), hazir (İndir), ilerliyor, bitti (Klasörde göster)."""
+
+    def __init__(self, ana, aile: str, komut, yukseklik=46):
+        import tkinter.font as tkfont
+        self.olcek = ctk.ScalingTracker.get_widget_scaling(ana)
+        super().__init__(ana, height=round(yukseklik * self.olcek), highlightthickness=0, bd=0,
+                         bg=RENK["zemin"], cursor="hand2")
+        self.komut = komut
+        self.yazi_tipi = tkfont.Font(family=aile, size=-round(15 * self.olcek), weight="bold")
+        self.durum, self.yazi, self.oran, self.ustunde = "pasif", "Hazırlanıyor…", 0.0, False
+        self.bind("<Configure>", lambda e: self._ciz())
+        self.bind("<Enter>", lambda e: self._ustunde(True))
+        self.bind("<Leave>", lambda e: self._ustunde(False))
+        self.bind("<ButtonRelease-1>", self._tik)
+
+    def ayarla(self, durum: str | None = None, yazi: str | None = None, oran: float | None = None):
+        if durum is not None:
+            self.durum = durum
+        if yazi is not None:
+            self.yazi = yazi
+        if oran is not None:
+            self.oran = max(0.0, min(1.0, oran))
+        self.configure(cursor="hand2" if self.durum in ("hazir", "bitti") else "arrow")
+        self._ciz()
+
+    def _ustunde(self, deger):
+        self.ustunde = deger
+        self._ciz()
+
+    def _tik(self, olay):
+        if self.durum in ("hazir", "bitti") and 0 <= olay.x <= self.winfo_width() and 0 <= olay.y <= self.winfo_height():
+            self.komut(self.durum)
+
+    def _yuvarlak(self, x1, y1, x2, y2, r, **k):
+        r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+        n = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+             x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        return self.create_polygon(n, smooth=True, **k)
+
+    def _ciz(self):
+        self.delete("all")
+        g, y = self.winfo_width(), self.winfo_height()
+        if g < 4:
+            return
+        r = round(KOSE * self.olcek)
+        yazi_rengi = "#FFFFFF"
+        if self.durum == "ilerliyor":
+            self._yuvarlak(0, 0, g, y, r, fill="#3A1F18", outline="")
+            if self.oran > 0:
+                self._yuvarlak(0, 0, max(g * self.oran, 2 * r), y, r, fill=RENK["vurgu"], outline="")
+        elif self.durum == "bitti":
+            self._yuvarlak(0, 0, g - 1, y - 1, r, fill="#26282D" if self.ustunde else RENK["yuzey2"],
+                           outline=RENK["cizgi"])
+            yazi_rengi = RENK["metin"]
+        elif self.durum == "pasif":
+            self._yuvarlak(0, 0, g, y, r, fill="#8E3A27", outline="")
+            yazi_rengi = "#F3C9BD"
+        else:
+            self._yuvarlak(0, 0, g, y, r, fill=RENK["vurgu_koyu"] if self.ustunde else RENK["vurgu"], outline="")
+        self.create_text(g / 2, y / 2, text=self.yazi, fill=yazi_rengi, font=self.yazi_tipi)
+
 
 # ---------------------------------------------------------------- uygulama
 
@@ -422,10 +605,41 @@ class Uygulama(ctk.CTk):
         self.onizleme_zamanlayici = None
         self.onizleme_resim = None  # CTkImage silinmesin diye referans
         self.son_dosya = None  # son indirmenin diske yazılan dosyası
+        self.son_yol = None  # "Bitti · Klasörde göster" düğmesinin açacağı yer
+        self.kart_tur = None  # sol alttaki kartın türü (guncelleme / kurulum / bitti)
 
+        self._pencereyi_geri_getir()
         self._arayuz_kur()
+        self.protocol("WM_DELETE_WINDOW", self._kapanirken)
+        self.bind("<Escape>", lambda e: self._iptal() if self.indiriyor else None)
+        self.update_idletasks()
+        koyu_baslik_cubugu(self, RENK["zemin"])
+        self.after(150, self.link.focus_set)
         self.after(100, self._olaylari_isle)
         threading.Thread(target=self._hazirla, daemon=True).start()
+
+    # ---- pencere boyutu ve konumu (kapatırken kaydedilir, açılışta geri gelir)
+    def _pencereyi_geri_getir(self):
+        import re
+        eslesme = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", self.ayar.get("pencere") or "")
+        if not eslesme or self.smoke:
+            return
+        g, y, x, ust = (int(v) for v in eslesme.groups())
+        try:  # konum hâlâ bir ekranın içinde mi? (ikinci ekran çıkarılmış olabilir)
+            import ctypes
+            m = ctypes.windll.user32.GetSystemMetrics
+            sol, ust_s, gen, yuk = m(76), m(77), m(78), m(79)  # sanal ekran (bütün monitörler)
+            if not (sol <= x < sol + gen - 100 and ust_s <= ust < ust_s + yuk - 100):
+                return
+        except Exception:
+            return
+        self.geometry(f"{max(g, 640)}x{max(y, 720)}+{x}+{ust}")
+
+    def _kapanirken(self):
+        if not self.smoke and self.state() == "normal":
+            self.ayar["pencere"] = self.geometry()
+            ayar_yaz(self.ayar)
+        self.destroy()
 
     # ---- arayüz
     # ---- yazı tipleri ve ortak parçalar
@@ -440,9 +654,11 @@ class Uygulama(ctk.CTk):
             aile = "Segoe UI"
         return ctk.CTkFont(family=aile, size=boyut, weight="bold" if kalin else "normal")
 
-    def _sade_dugme(self, ana, yazi, komut, genislik=84, yukseklik=32):
-        """Çerçeveli, dolgusuz ikincil düğme."""
+    def _sade_dugme(self, ana, yazi, komut, genislik=84, yukseklik=32, simge=None):
+        """Çerçeveli, dolgusuz ikincil düğme. simge: SIMGE sözlüğündeki ad."""
+        resim = simge_resmi(SIMGE[simge], 13, RENK["soluk"]) if simge else None
         return ctk.CTkButton(ana, text=yazi, command=komut, width=genislik, height=yukseklik,
+                             image=resim, compound="left",
                              corner_radius=KOSE, fg_color="transparent", border_width=1,
                              border_color=RENK["cizgi"], hover_color=RENK["yuzey2"],
                              text_color=RENK["metin"], text_color_disabled=RENK["silik"],
@@ -472,7 +688,7 @@ class Uygulama(ctk.CTk):
                                  fg_color=R["yuzey"], border_width=0, text_color=R["metin"],
                                  placeholder_text_color=R["silik"], font=self._yazi(14))
         self.link.pack(side="left", fill="x", expand=True, padx=(12, 6), pady=8)
-        self._sade_dugme(self.link_kutu, "Yapıştır", self._yapistir, 84, 32).pack(side="right", padx=9)
+        self._sade_dugme(self.link_kutu, "Yapıştır", self._yapistir, 96, 32, "yapistir").pack(side="right", padx=9)
         self.link.bind("<Return>", lambda e: self.indir())
         self.link.bind("<KeyRelease>", self._onizleme_iste)
         self.link.bind("<<Paste>>", lambda e: self.after(10, self._onizleme_iste))
@@ -536,28 +752,21 @@ class Uygulama(ctk.CTk):
         kl.grid(row=4, column=1, sticky="ew", pady=(8, 0))
         self.klasor_etiket = self._etiket(kl, self._klasor_yazisi(), font=self._yazi(13))
         self.klasor_etiket.pack(side="left", fill="x", expand=True)
-        self._sade_dugme(kl, "Aç", self._klasoru_ac, 52).pack(side="right")
-        self._sade_dugme(kl, "Değiştir", self._klasor_sec, 80).pack(side="right", padx=(0, 6))
+        self._sade_dugme(kl, "Aç", self._klasoru_ac, 64, 32, "klasor").pack(side="right")
+        self._sade_dugme(kl, "Değiştir", self._klasor_sec, 96, 32, "degistir").pack(side="right", padx=(0, 6))
 
         # Ana düğme
         dugmeler = ctk.CTkFrame(self, fg_color="transparent")
         dugmeler.pack(fill="x", pady=(16, 0), **p)
-        self.indir_btn = ctk.CTkButton(dugmeler, text="Hazırlanıyor…", height=46, corner_radius=KOSE,
-                                       state="disabled", font=self._yazi(15, kalin=True),
-                                       fg_color=R["vurgu"], hover_color=R["vurgu_koyu"],
-                                       text_color="#FFFFFF", text_color_disabled="#FFD9CF", command=self.indir)
+        self.indir_btn = IlerleyenDugme(dugmeler, self._yazi(15).cget("family"), self._ana_dugme_tik)
         self.indir_btn.pack(side="left", fill="x", expand=True)
-        self.iptal_btn = self._sade_dugme(dugmeler, "İptal", self._iptal, 90, 46)
+        self.iptal_btn = self._sade_dugme(dugmeler, "İptal", self._iptal, 96, 46, "iptal")
         self.iptal_btn.configure(state="disabled")
         self.iptal_btn.pack(side="left", padx=(8, 0))
 
-        # İlerleme
-        self.cubuk = ctk.CTkProgressBar(self, height=4, corner_radius=0, fg_color=R["yuzey2"],
-                                        progress_color=R["vurgu"])
-        self.cubuk.set(0)
-        self.cubuk.pack(fill="x", pady=(12, 6), **p)
+        # Durum satırı (ilerleme artık düğmenin içinde)
         self.durum = self._etiket(self, "", "soluk", font=self._yazi(12))
-        self.durum.pack(fill="x", **p)
+        self.durum.pack(fill="x", pady=(10, 0), **p)
 
         # Son indirilenler + katlanır ayrıntılar
         alt = ctk.CTkFrame(self, fg_color="transparent")
@@ -579,10 +788,16 @@ class Uygulama(ctk.CTk):
         self.son_liste.pack(fill="both", expand=True)
         self._son_listeyi_ciz()
 
-        self.kayit = ctk.CTkTextbox(self.alt_alan, font=ctk.CTkFont(family="Consolas", size=11),
+        # "Ayrıntılar": küçük ayarlar + teknik kayıt
+        self.ayrinti_alan = ctk.CTkFrame(self.alt_alan, fg_color="transparent")
+        self.ses = ctk.BooleanVar(value=self.ayar.get("ses", True))
+        ctk.CTkSwitch(self.ayrinti_alan, text="İndirme bitince ses çal", variable=self.ses,
+                      command=self._ses_ayari, **anahtar).pack(anchor="w", pady=(8, 6))
+        self.kayit = ctk.CTkTextbox(self.ayrinti_alan, font=ctk.CTkFont(family="Consolas", size=11),
                                     fg_color=R["yuzey"], text_color=R["soluk"], corner_radius=KOSE,
                                     border_width=0)
-        self.kayit.configure(state="disabled")  # "Ayrıntılar" ile açılır
+        self.kayit.pack(fill="both", expand=True)
+        self.kayit.configure(state="disabled")
         self.bicim.set(self.bicim.get())  # sekmeyi kayıtlı seçime getir
 
     def _kalite_durumu(self):
@@ -598,16 +813,26 @@ class Uygulama(ctk.CTk):
         return kisalt("~" + k[len(ev):] if k.lower().startswith(ev.lower()) else k, 60)
 
     def _ayrintilar(self):
-        if self.kayit.winfo_ismapped():
-            self.kayit.pack_forget()
+        if self.ayrinti_alan.winfo_ismapped():
+            self.ayrinti_alan.pack_forget()
             self.son_liste.pack(fill="both", expand=True)
             self.ayrinti_btn.configure(text="Ayrıntılar ▸")
             self.alt_baslik.configure(text="SON İNDİRİLENLER")
         else:
             self.son_liste.pack_forget()
-            self.kayit.pack(fill="both", expand=True, pady=(8, 0))
+            self.ayrinti_alan.pack(fill="both", expand=True)
             self.ayrinti_btn.configure(text="Listeye dön ◂")
             self.alt_baslik.configure(text="AYRINTILAR")
+
+    def _ses_ayari(self):
+        self.ayar["ses"] = self.ses.get()
+        ayar_yaz(self.ayar)
+
+    def _ana_dugme_tik(self, durum: str):
+        if durum == "hazir":
+            self.indir()
+        elif durum == "bitti":
+            self._dosyayi_goster(self.son_yol)
 
     def _durum_yaz(self, metin: str):
         renk = ("hata" if metin.startswith(("Hata", "yt-dlp yok", "Güncelleme yapılamadı"))
@@ -624,14 +849,39 @@ class Uygulama(ctk.CTk):
                          font=self._yazi(12)).pack(fill="x", pady=(10, 0))
             return
         for oge in son[:3]:
-            satir = ctk.CTkFrame(self.son_liste, fg_color="transparent", height=38)
-            satir.pack(fill="x", pady=(6, 0))
+            satir = ctk.CTkFrame(self.son_liste, fg_color="transparent", height=42, corner_radius=KOSE)
+            satir.pack(fill="x", pady=(4, 0))
             satir.pack_propagate(False)
-            self._sade_dugme(satir, "Göster", lambda y=oge.get("yol"): self._dosyayi_goster(y), 64, 28).pack(side="right")
+            self._sade_dugme(satir, "Göster", lambda y=oge.get("yol"): self._dosyayi_goster(y), 80, 28,
+                             "goster").pack(side="right", padx=(0, 6))
             yazi = ctk.CTkFrame(satir, fg_color="transparent")
-            yazi.pack(side="left", fill="x", expand=True)
-            self._etiket(yazi, kisalt(oge.get("ad", ""), 64), font=self._yazi(13)).pack(fill="x")
-            self._etiket(yazi, oge.get("ayrinti", ""), "silik", font=self._yazi(11)).pack(fill="x")
+            yazi.pack(side="left", fill="x", expand=True, padx=(8, 0))
+            etiketler = [self._etiket(yazi, kisalt(oge.get("ad", ""), 62), font=self._yazi(13)),
+                         self._etiket(yazi, oge.get("ayrinti", ""), "silik", font=self._yazi(11))]
+            for e in etiketler:
+                e.pack(fill="x")
+            self._ustune_gelince(satir, [yazi, *etiketler])
+
+    def _ustune_gelince(self, satir, icindekiler):
+        """Fare satırın üstündeyken zemin hafifçe aydınlanır. İçteki parçaya geçerken
+        söndürmemek için fare gerçekten satırın dışına çıktı mı diye bakılır."""
+        def gir(_):
+            satir.configure(fg_color=RENK["yuzey"])
+            for w in icindekiler:
+                w.configure(fg_color=RENK["yuzey"])
+
+        def cik(_):
+            w = self.winfo_containing(*self.winfo_pointerxy())
+            while w is not None:
+                if w is satir or str(w).startswith(str(satir)):
+                    return
+                w = w.master
+            satir.configure(fg_color="transparent")
+            for w in icindekiler:
+                w.configure(fg_color="transparent")
+        for w in [satir, *icindekiler]:
+            w.bind("<Enter>", gir, add="+")
+            w.bind("<Leave>", cik, add="+")
 
     def _son_ekle(self, ad: str, ayrinti: str, yol: str | None):
         from datetime import datetime
@@ -655,6 +905,8 @@ class Uygulama(ctk.CTk):
     # ---- link önizlemesi
     def _onizleme_iste(self, *_):
         """Yazmayı bitirmesini bekler (yarım sn), sonra bilgiyi arka planda alır."""
+        if self.indir_btn.durum == "bitti":  # yeni link: düğme tekrar "İndir"
+            self.indir_btn.ayarla("hazir", "İndir", 0)
         if self.onizleme_zamanlayici:
             self.after_cancel(self.onizleme_zamanlayici)
         self.onizleme_zamanlayici = self.after(500, self._onizleme_baslat)
@@ -793,6 +1045,8 @@ class Uygulama(ctk.CTk):
         os.startfile(self.klasor)
 
     def _iptal(self):
+        if not self.indiriyor:
+            return
         self.iptal_istendi = True
         self._durum_yaz("İptal ediliyor…")
 
@@ -823,11 +1077,17 @@ class Uygulama(ctk.CTk):
                 self._onizleme_goster("hata" if veri.get("hata") else "dolu", veri)
         elif tur == "son":
             self._son_ekle(**veri)
+            self.son_yol = veri.get("yol")
+            self._bitti_haber_ver(veri)
         elif tur == "oran":
-            self.cubuk.set(veri)
+            if self.indir_btn.durum == "ilerliyor":
+                self.indir_btn.ayarla(oran=veri)
+        elif tur == "dugme":
+            if self.indir_btn.durum == "ilerliyor":
+                self.indir_btn.ayarla(yazi=veri["yazi"], oran=veri.get("oran"))
         elif tur == "hazir":
             self.hazir = True
-            self.indir_btn.configure(text="İndir", state="normal")
+            self.indir_btn.ayarla("hazir", "İndir")
             if self.link.get().strip() and not self.smoke:  # hazırlanırken yapıştırılmış link
                 self._onizleme_baslat()
             if self.smoke and self.smoke[2] in ("guncelle", "kart"):
@@ -844,7 +1104,10 @@ class Uygulama(ctk.CTk):
                 self.indir()
         elif tur == "bitti":
             self.indiriyor = False
-            self.indir_btn.configure(text="İndir", state="normal")
+            if (veri or {}).get("basarili"):
+                self.indir_btn.ayarla("bitti", "Bitti · Klasörde göster", 1)
+            else:
+                self.indir_btn.ayarla("hazir", "İndir", 0)
             self.iptal_btn.configure(state="disabled")
             if self.smoke:
                 self.destroy()
@@ -859,7 +1122,7 @@ class Uygulama(ctk.CTk):
             self._bildirim("Kurulum tamam",
                            "Masaüstüne ve Başlat menüsüne kısayol eklendi.\n"
                            "İndirdiğin exe dosyasını artık silebilirsin.",
-                           [("Tamam", self._bildirimi_kapat, True)])
+                           [("Tamam", self._bildirimi_kapat, True)], tur="kurulum")
         elif tur == "kart_kontrol":  # test: kart gerçekten ekranda mı?
             self.update()
             gorunur = bool(self.kart) and self.kart.winfo_ismapped()
@@ -877,8 +1140,9 @@ class Uygulama(ctk.CTk):
                 f.write(f"[{tur}] {veri or ''}\n")
 
     # ---- sol alt bildirim kartı
-    def _bildirim(self, baslik: str, metin: str, dugmeler: list):
-        """Sol alt köşede bir kez kayarak beliren kart. dugmeler: (yazı, komut, ana_düğme_mi)."""
+    def _bildirim(self, baslik: str, metin: str, dugmeler: list, tur: str = "guncelleme", sure: int = 0):
+        """Sol alt köşede bir kez kayarak beliren kart. dugmeler: (yazı, komut, ana_düğme_mi).
+        sure verilirse (ms) kart o kadar sonra kendiliğinden kapanır."""
         self._bildirimi_kapat()
         kart = ctk.CTkFrame(self, corner_radius=KOSE, border_width=1,
                             fg_color=RENK["yuzey2"], border_color=RENK["cizgi"])
@@ -898,6 +1162,9 @@ class Uygulama(ctk.CTk):
                 d = self._sade_dugme(satir, yazi, komut, 90, 30)
             d.pack(side="right", padx=(6, 0))
         self.kart = kart
+        self.kart_tur = tur
+        if sure:
+            self.after(sure, lambda: self._bildirimi_kapat() if self.kart is kart else None)
         # Aşağıdan yukarı tek seferlik kayma (yavaşlayarak durur)
         adim_sayisi, baslangic, bitis = 14, 140, -16
         def kaydir(i=0):
@@ -910,10 +1177,47 @@ class Uygulama(ctk.CTk):
                 self.after(16, kaydir, i + 1)
         kaydir()
 
+    def _bitti_haber_ver(self, veri: dict):
+        """İndirme bitti: kart (güncelleme kartı açıksa onu kapatmaz), ses, pencere
+        arkadaysa Windows bildirimi ve görev çubuğunda yanıp sönme."""
+        yol = veri.get("yol")
+        dosya_mi = bool(yol) and Path(yol).is_file()
+        if self.kart_tur != "guncelleme":
+            dugmeler = ([("Klasörde göster", lambda: self._dosyayi_goster(yol), False),
+                         ("Oynat", lambda: self._oynat(yol), True)] if dosya_mi
+                        else [("Klasörü aç", lambda: self._dosyayi_goster(yol), True)])
+            self._bildirim("İndirildi", f"{kisalt(veri.get('ad', ''), 70)}\n{veri.get('ayrinti', '')}",
+                           dugmeler, tur="bitti", sure=10000)
+        if self.smoke:
+            return
+        if self.ayar.get("ses", True):
+            try:
+                import winsound
+                winsound.MessageBeep(0x40)  # MB_ICONASTERISK: Windows'un bildirim sesi
+            except Exception:
+                pass
+        try:
+            import ctypes
+            arkada = ctypes.windll.user32.GetForegroundWindow() != pencere_tutamaci(self)
+        except Exception:
+            arkada = False
+        if arkada:
+            ikon = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "simge.ico"
+            windows_bildirimi(self, "İndirme bitti", kisalt(veri.get("ad", ""), 120), ikon)
+            gorev_cubugunu_yak(self)
+
+    def _oynat(self, yol):
+        self._bildirimi_kapat()
+        try:
+            os.startfile(yol)
+        except Exception:
+            self._dosyayi_goster(yol)
+
     def _bildirimi_kapat(self):
         if self.kart:
             self.kart.destroy()
             self.kart = None
+            self.kart_tur = None
 
     def _oran_gonder(self, metin):
         def f(oran):
@@ -1043,7 +1347,7 @@ class Uygulama(ctk.CTk):
         if not DONDURULMUS:
             self._yaz("Güncelleme sadece exe sürümünde çalışır (şu an Python ile açık).")
             return
-        self.indir_btn.configure(state="disabled", text="Güncelleniyor…")
+        self.indir_btn.ayarla("pasif", "Güncelleniyor…")
         threading.Thread(target=self._program_guncelle_is, daemon=True).start()
 
     def _program_guncelle_is(self):
@@ -1079,9 +1383,8 @@ class Uygulama(ctk.CTk):
         self.indiriyor = True
         self.iptal_istendi = False
         self.son_dosya = None
-        self.indir_btn.configure(text="İndiriliyor…", state="disabled")
+        self.indir_btn.ayarla("ilerliyor", "Başlıyor…", 0)
         self.iptal_btn.configure(state="normal")
-        self.cubuk.set(0)
         threading.Thread(target=self._indir_is, args=(url, self.bicim.get(), self.liste.get(), self.klasor),
                          daemon=True).start()
 
@@ -1155,11 +1458,10 @@ class Uygulama(ctk.CTk):
             parca = "görüntü" if bilgi.get("vcodec", "none") != "none" else "ses"
             kalite = f"{bilgi['height']}p" if bilgi.get("height") else bilgi.get("format_note", "")
             hiz = boyut_yaz(d.get("speed")) + "/s" if d.get("speed") else ""
-            if toplam:
-                self._gonder("oran", inen / toplam)
-                yuzde = f"%{inen / toplam * 100:.0f}"
-            else:
-                yuzde = boyut_yaz(inen)
+            oran = inen / toplam if toplam else None
+            yuzde = f"%{oran * 100:.0f}" if toplam else boyut_yaz(inen)
+            dugme = " · ".join(x for x in (parca.capitalize(), yuzde, hiz, kalan_sure_yaz(d.get("eta"))) if x)
+            self._gonder("dugme", {"yazi": dugme, "oran": oran})
             self._gonder("durum", f"İndiriliyor ({parca} {kalite}) {yuzde} · {boyut_yaz(toplam)} · {hiz}")
         elif d["status"] == "finished":
             self._gonder("oran", 1)
@@ -1173,9 +1475,11 @@ class Uygulama(ctk.CTk):
                   "FFmpegExtractAudio": "MP3'e dönüştürülüyor…"}.get(d.get("postprocessor"))
             if ad:  # dosya taşıma gibi küçük adımlarda durum satırı değişmesin
                 self._gonder("durum", ad)
+                self._gonder("dugme", {"yazi": ad.rstrip("…"), "oran": 1})
 
     def _indir_is(self, url, bicim, liste, klasor):
         import yt_dlp
+        basarili = False
         try:
             with yt_dlp.YoutubeDL(self._secenekler(bicim, liste, klasor)) as ydl:
                 bilgi = ydl.extract_info(url, download=True)
@@ -1196,7 +1500,8 @@ class Uygulama(ctk.CTk):
                 self._gonder("kayit", f"✓ İndirildi: {bilgi.get('title')} ({ayrinti})")
                 yol = self.son_dosya or (bilgi.get("requested_downloads") or [{}])[0].get("filepath")
                 self._gonder("son", {"ad": bilgi.get("title") or "Video", "ayrinti": ayrinti, "yol": yol})
-            self._gonder("durum", "Tamamlandı. Aşağıdaki listeden 'Göster' ile dosyayı açabilirsin.")
+            basarili = bool(bilgi)
+            self._gonder("durum", "Tamamlandı.")
         except Iptal:
             self._gonder("durum", "İptal edildi.")
             self._gonder("kayit", "İndirme iptal edildi (yarım dosyalar klasörde .part olarak kalabilir).")
@@ -1207,8 +1512,7 @@ class Uygulama(ctk.CTk):
                 self._gonder("durum", "Hata oluştu – ayrıntı için 'Ayrıntılar'a bak.")
                 self._gonder("kayit", f"HATA: {e}")
         finally:
-            self._gonder("oran", 0 if self.iptal_istendi else 1)
-            self._gonder("bitti")
+            self._gonder("bitti", {"basarili": basarili and not self.iptal_istendi})
 
 
 if __name__ == "__main__":

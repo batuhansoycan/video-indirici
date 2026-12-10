@@ -110,6 +110,12 @@ Hepsi ayrı test klasöründe, Türkçe karakterli kurulum yolu (`Programlar Ş`
 - **Benim hatam:** Geri konan 1.0.4'ü denemek için `--smoke x <klasör> guncelle` çalıştırdım; bu mod yeni sürüm varsa GERÇEKTEN günceller → kurulu kopya 1.0.5'e geçti (sha256 a2ab819d…, release ile aynı), pencere açıldı, Defender tepki vermedi. Kural: kurulu kopyada açılış testi için `guncelle` modu KULLANILMAZ; test kopyası + `VIDEO_INDIRICI_KURULUM` kullan.
 - **Açık işler:** 1.0.6'nın Microsoft'a yanlış alarm olarak bildirilmesi (kullanıcının Microsoft hesabıyla), sonra pre-release kaldırılıp tekrar latest yapılabilir. Güncelleyicinin yeni exe açılamazsa eskisine dönmesi (1.0.7 fikri). Kalıcı çözüm: kod imzalama (ücretli/başvurulu, karar kullanıcıda).
 
+## v1.0.7 kararları (2026-12-11, kullanıcı)
+- **Arayüz:** 2026-12-10'da yeni koyu arayüz yapıldı (`4e31079`). 21st.dev sunumu (`docs/sunum/2026-12-11-arayuz-gelistirme/`, açık repoya commit edilmez): **Yol A** = 21st'ten fikir/düzen alınır, CustomTkinter'da çizilir (web arayüze geçilmez).
+- **Beş önerinin hepsi**, üç paket: 1) küçük dokunuşlar + ilerleyen İndir düğmesi + bitti bildirimi, 2) zengin önizleme (rozet, süre, kalite başına boyut) + pano şeridi + sürükle-bırak, 3) indirme kuyruğu.
+- **Yayın:** üç paket bitince tek sürüm v1.0.7.
+- **Defender:** "sabit exe + GitHub'dan inen program kodu" yapısı v1.0.7 ile kurulur (aşağıdaki öneri). Microsoft bildirimi gönderilmez.
+
 ## Defender çözümü: seçenekler ve öneri (2026-12-08, kullanıcı düşünecek)
 - **Durum:** latest = v1.0.5 (temize çıktı, iki bilgisayarda çalışıyor). v1.0.6 pre-release (kalite seçimi + H.264 hazır, ama Defender çalışınca karantinaya alıyor). Bu bilgisayarda 1.0.6 dosyası hash'ten tanınıp kilitleniyor (okunamıyor).
 - **Hazırlanan Microsoft bildirimi (gönderilmedi):** Masaüstü `Microsoft_bildirim/` → `VideoIndirici_1.0.6.zip` (AES, şifre `infected`; exe diske yazılmadan GitHub'dan pyzipper ile akıtıldı, sha256 4334bd9c…) + `form_metni.txt` (alanlar + İngilizce açıklama). Form: microsoft.com/en-us/wdsi/filesubmission, giriş zorunlu değil, "Software developer", "Incorrectly detected as malware/malicious", en fazla 50 MB. Yapı değişirse bu bildirime gerek kalmaz (silinebilir).
