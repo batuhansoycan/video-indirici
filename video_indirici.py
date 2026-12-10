@@ -354,8 +354,39 @@ def boyut_yaz(b) -> str:
     return f"{b:.1f} TB"
 
 
+def sure_yaz(saniye) -> str:
+    if not saniye:
+        return ""
+    s = int(saniye)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def kisalt(metin: str, en_fazla: int) -> str:
+    metin = " ".join((metin or "").split())
+    return metin if len(metin) <= en_fazla else metin[:en_fazla - 1].rstrip() + "…"
+
+
 class Iptal(Exception):
     pass
+
+
+class SessizGunluk:
+    def debug(self, m): pass
+    def info(self, m): pass
+    def warning(self, m): pass
+    def error(self, m): pass
+
+
+# ---------------------------------------------------------------- görünüm
+# Koyu, sade, tek vurgu rengi. Vurgu sadece ana düğmede, seçili sekmede,
+# açık anahtarda ve ilerleme çubuğunda kullanılır.
+RENK = {
+    "zemin": "#0F1012", "yuzey": "#17181B", "yuzey2": "#202227", "cizgi": "#2A2C31",
+    "metin": "#ECECEE", "soluk": "#8B8F98", "silik": "#5C6068",
+    "vurgu": "#FF5A36", "vurgu_koyu": "#E04826", "hata": "#FF7A7A", "basari": "#5BD88A",
+}
+KOSE = 6
+ONIZLEME_BOYUT = (160, 90)  # kapak resmi (16:9)
 
 
 # ---------------------------------------------------------------- uygulama
@@ -368,10 +399,11 @@ class Uygulama(ctk.CTk):
         # Test modu: --smoke <link> <klasör> <bicim> <kayıt dosyası> → pencere gizli, indir, kapan
         self.smoke = smoke
         self.smoke_kayit = smoke[3] if smoke else None
-        ctk.set_appearance_mode("system")
-        self.title(f"{APP_ADI} {SURUM}")
-        self.geometry("640x540")
-        self.minsize(600, 510)
+        ctk.set_appearance_mode("dark")
+        self.title(APP_ADI)
+        self.geometry("680x770")
+        self.minsize(640, 720)
+        self.configure(fg_color=RENK["zemin"])
         try:  # exe içinde dosyalar geçici klasöre (_MEIPASS) açılır
             self.iconbitmap(str(Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "simge.ico"))
         except Exception:
@@ -385,79 +417,355 @@ class Uygulama(ctk.CTk):
         self.hazir = False
         self.araclar: dict = {}
         self.yeni_surum: dict | None = None
+        self.onizleme_no = 0  # her yeni link isteği bir numara alır; eski cevaplar atılır
+        self.onizleme_anahtar = None
+        self.onizleme_zamanlayici = None
+        self.onizleme_resim = None  # CTkImage silinmesin diye referans
+        self.son_dosya = None  # son indirmenin diske yazılan dosyası
 
         self._arayuz_kur()
         self.after(100, self._olaylari_isle)
         threading.Thread(target=self._hazirla, daemon=True).start()
 
     # ---- arayüz
+    # ---- yazı tipleri ve ortak parçalar
+    def _yazi(self, boyut=13, kalin=False, baslik=False):
+        """Windows 11'de Segoe UI Variable, Windows 10'da Segoe UI."""
+        if not hasattr(self, "_aileler"):
+            import tkinter.font as tkfont
+            self._aileler = set(tkfont.families(self))
+        tur = "Display" if baslik else "Text"
+        aile = f"Segoe UI Variable {tur}"
+        if aile not in self._aileler:
+            aile = "Segoe UI"
+        return ctk.CTkFont(family=aile, size=boyut, weight="bold" if kalin else "normal")
+
+    def _sade_dugme(self, ana, yazi, komut, genislik=84, yukseklik=32):
+        """Çerçeveli, dolgusuz ikincil düğme."""
+        return ctk.CTkButton(ana, text=yazi, command=komut, width=genislik, height=yukseklik,
+                             corner_radius=KOSE, fg_color="transparent", border_width=1,
+                             border_color=RENK["cizgi"], hover_color=RENK["yuzey2"],
+                             text_color=RENK["metin"], text_color_disabled=RENK["silik"],
+                             font=self._yazi(12))
+
+    def _etiket(self, ana, yazi, renk="metin", **k):
+        k.setdefault("font", self._yazi(13))
+        k.setdefault("anchor", "w")
+        return ctk.CTkLabel(ana, text=yazi, text_color=RENK[renk], **k)
+
     def _arayuz_kur(self):
-        p = {"padx": 18}
+        R = RENK
+        p = {"padx": 24}
+
+        # Başlık
         ust = ctk.CTkFrame(self, fg_color="transparent")
-        ust.pack(fill="x", pady=(16, 8), **p)
-        ctk.CTkLabel(ust, text=APP_ADI, font=ctk.CTkFont(size=20, weight="bold")).pack(side="left")
+        ust.pack(fill="x", pady=(18, 12), **p)
+        self._etiket(ust, APP_ADI, font=self._yazi(22, kalin=True, baslik=True)).pack(side="left")
+        self._etiket(ust, f"v{SURUM}", "silik", font=self._yazi(12)).pack(side="right", pady=(6, 0))
 
-        satir = ctk.CTkFrame(self, fg_color="transparent")
-        satir.pack(fill="x", **p)
-        self.link = ctk.CTkEntry(satir, placeholder_text="Video veya oynatma listesi linkini yapıştır")
-        self.link.pack(side="left", fill="x", expand=True)
+        # Link kutusu: çerçeve odaklanınca vurgu rengine döner
+        self.link_kutu = ctk.CTkFrame(self, fg_color=R["yuzey"], border_width=1, border_color=R["cizgi"],
+                                      corner_radius=KOSE, height=50)
+        self.link_kutu.pack(fill="x", **p)
+        self.link_kutu.pack_propagate(False)
+        self.link = ctk.CTkEntry(self.link_kutu, placeholder_text="Video veya oynatma listesi linkini yapıştır",
+                                 fg_color=R["yuzey"], border_width=0, text_color=R["metin"],
+                                 placeholder_text_color=R["silik"], font=self._yazi(14))
+        self.link.pack(side="left", fill="x", expand=True, padx=(12, 6), pady=8)
+        self._sade_dugme(self.link_kutu, "Yapıştır", self._yapistir, 84, 32).pack(side="right", padx=9)
         self.link.bind("<Return>", lambda e: self.indir())
-        ctk.CTkButton(satir, text="Yapıştır", width=80, command=self._yapistir).pack(side="left", padx=(8, 0))
+        self.link.bind("<KeyRelease>", self._onizleme_iste)
+        self.link.bind("<<Paste>>", lambda e: self.after(10, self._onizleme_iste))
+        self.link.bind("<FocusIn>", lambda e: self.link_kutu.configure(border_color=R["vurgu"]))
+        self.link.bind("<FocusOut>", lambda e: self.link_kutu.configure(border_color=R["cizgi"]))
 
-        secim = ctk.CTkFrame(self, fg_color="transparent")
-        secim.pack(fill="x", pady=(14, 0), **p)
+        # Önizleme alanı: sabit yükseklik, böylece link gelince düzen zıplamaz
+        self.onizleme = ctk.CTkFrame(self, fg_color=R["yuzey"], corner_radius=KOSE, height=ONIZLEME_BOYUT[1] + 24)
+        self.onizleme.pack(fill="x", pady=(8, 0), **p)
+        self.onizleme.pack_propagate(False)
+        self._onizleme_goster("bos")
+
+        # Seçenekler: solda küçük etiket, sağda denetim
+        sec = ctk.CTkFrame(self, fg_color="transparent")
+        sec.pack(fill="x", pady=(14, 0), **p)
+        sec.grid_columnconfigure(1, weight=1)
+        segment = dict(height=32, corner_radius=KOSE, font=self._yazi(12), fg_color=R["yuzey"],
+                       unselected_color=R["yuzey"], unselected_hover_color=R["yuzey2"],
+                       selected_color=R["vurgu"], selected_hover_color=R["vurgu_koyu"],
+                       text_color=R["metin"], text_color_disabled=R["silik"])
+
+        def satir_etiketi(no, yazi):
+            self._etiket(sec, yazi, "soluk", font=self._yazi(12), width=72).grid(
+                row=no, column=0, sticky="w", pady=4)
+
         self.bicim = ctk.StringVar(value=self.ayar.get("bicim", "video"))
-        ctk.CTkRadioButton(secim, text="Video (MP4)", variable=self.bicim, value="video",
-                           command=self._kalite_durumu).pack(anchor="w")
-        # Kalite satırı: sadece video seçiliyken kullanılabilir
-        ks = ctk.CTkFrame(secim, fg_color="transparent")
-        ks.pack(anchor="w", padx=(28, 0), pady=(6, 0))
-        ctk.CTkLabel(ks, text="Kalite:").pack(side="left")
+        bicim_adlari = {"video": "Video · MP4", "ses": "Ses · MP3"}
+        satir_etiketi(0, "Biçim")
+        self.bicim_sekme = ctk.CTkSegmentedButton(
+            sec, values=list(bicim_adlari.values()), width=260, dynamic_resizing=False,
+            command=lambda ad: self.bicim.set(next(k for k, v in bicim_adlari.items() if v == ad)), **segment)
+        self.bicim_sekme.grid(row=0, column=1, sticky="w", pady=4)
+        self.bicim.trace_add("write", lambda *_: (
+            self.bicim_sekme.set(bicim_adlari.get(self.bicim.get(), bicim_adlari["video"])),
+            self._kalite_durumu()))
+
+        satir_etiketi(1, "Kalite")
         kalite = self.ayar.get("kalite", KALITELER[0])
         self.kalite = ctk.StringVar(value=kalite if kalite in KALITELER else KALITELER[0])
-        self.kalite_menu = ctk.CTkOptionMenu(ks, values=KALITELER, variable=self.kalite, width=110)
-        self.kalite_menu.pack(side="left", padx=(8, 14))
+        self.kalite_sekme = ctk.CTkSegmentedButton(sec, values=KALITELER, variable=self.kalite, width=420,
+                                                   dynamic_resizing=False, **segment)
+        self.kalite_sekme.grid(row=1, column=1, sticky="w", pady=4)
+
+        anahtar = dict(font=self._yazi(13), text_color=R["metin"], text_color_disabled=R["silik"],
+                       progress_color=R["vurgu"], fg_color=R["cizgi"], button_color=R["metin"],
+                       button_hover_color="#FFFFFF", switch_width=36, switch_height=18)
         self.uyumlu = ctk.BooleanVar(value=bool(self.ayar.get("uyumlu", False)))
-        self.uyumlu_kutu = ctk.CTkCheckBox(ks, text="Uyumlu (H.264): her cihazda açılır, en fazla 1080p",
-                                           variable=self.uyumlu)
+        uy = ctk.CTkFrame(sec, fg_color="transparent")
+        uy.grid(row=2, column=1, sticky="w", pady=(6, 2))
+        self.uyumlu_kutu = ctk.CTkSwitch(uy, text="Uyumlu (H.264)", variable=self.uyumlu, **anahtar)
         self.uyumlu_kutu.pack(side="left")
-        ctk.CTkRadioButton(secim, text="Sadece ses (MP3)", variable=self.bicim, value="ses",
-                           command=self._kalite_durumu).pack(anchor="w", pady=(8, 0))
+        self.uyumlu_not = self._etiket(uy, "her cihazda açılır, en fazla 1080p", "silik", font=self._yazi(12))
+        self.uyumlu_not.pack(side="left", padx=(4, 0))
+
         self.liste = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(secim, text="Link bir oynatma listesindeyse listenin tamamını indir", variable=self.liste).pack(anchor="w", pady=(10, 0))
+        ctk.CTkSwitch(sec, text="Oynatma listesinin tamamını indir", variable=self.liste,
+                      command=self._onizleme_iste, **anahtar).grid(row=3, column=1, sticky="w", pady=(4, 2))
 
-        kl = ctk.CTkFrame(self, fg_color="transparent")
-        kl.pack(fill="x", pady=(14, 0), **p)
-        ctk.CTkLabel(kl, text="Klasör:").pack(side="left")
-        self.klasor_etiket = ctk.CTkLabel(kl, text=self.klasor, anchor="w")
-        self.klasor_etiket.pack(side="left", fill="x", expand=True, padx=8)
-        ctk.CTkButton(kl, text="Aç", width=50, command=self._klasoru_ac).pack(side="right")
-        ctk.CTkButton(kl, text="Değiştir", width=80, command=self._klasor_sec).pack(side="right", padx=(0, 6))
+        satir_etiketi(4, "Klasör")
+        kl = ctk.CTkFrame(sec, fg_color="transparent")
+        kl.grid(row=4, column=1, sticky="ew", pady=(8, 0))
+        self.klasor_etiket = self._etiket(kl, self._klasor_yazisi(), font=self._yazi(13))
+        self.klasor_etiket.pack(side="left", fill="x", expand=True)
+        self._sade_dugme(kl, "Aç", self._klasoru_ac, 52).pack(side="right")
+        self._sade_dugme(kl, "Değiştir", self._klasor_sec, 80).pack(side="right", padx=(0, 6))
 
+        # Ana düğme
         dugmeler = ctk.CTkFrame(self, fg_color="transparent")
         dugmeler.pack(fill="x", pady=(16, 0), **p)
-        self.indir_btn = ctk.CTkButton(dugmeler, text="Hazırlanıyor…", height=40, state="disabled",
-                                       font=ctk.CTkFont(size=15, weight="bold"), command=self.indir)
+        self.indir_btn = ctk.CTkButton(dugmeler, text="Hazırlanıyor…", height=46, corner_radius=KOSE,
+                                       state="disabled", font=self._yazi(15, kalin=True),
+                                       fg_color=R["vurgu"], hover_color=R["vurgu_koyu"],
+                                       text_color="#FFFFFF", text_color_disabled="#FFD9CF", command=self.indir)
         self.indir_btn.pack(side="left", fill="x", expand=True)
-        self.iptal_btn = ctk.CTkButton(dugmeler, text="İptal", width=80, height=40, state="disabled",
-                                       fg_color="gray40", hover_color="gray30", command=self._iptal)
+        self.iptal_btn = self._sade_dugme(dugmeler, "İptal", self._iptal, 90, 46)
+        self.iptal_btn.configure(state="disabled")
         self.iptal_btn.pack(side="left", padx=(8, 0))
 
-        self.cubuk = ctk.CTkProgressBar(self)
+        # İlerleme
+        self.cubuk = ctk.CTkProgressBar(self, height=4, corner_radius=0, fg_color=R["yuzey2"],
+                                        progress_color=R["vurgu"])
         self.cubuk.set(0)
-        self.cubuk.pack(fill="x", pady=(14, 4), **p)
-        self.durum = ctk.CTkLabel(self, text="", anchor="w")
+        self.cubuk.pack(fill="x", pady=(12, 6), **p)
+        self.durum = self._etiket(self, "", "soluk", font=self._yazi(12))
         self.durum.pack(fill="x", **p)
 
-        self.kayit = ctk.CTkTextbox(self, height=90, font=ctk.CTkFont(size=12))
-        self.kayit.pack(fill="both", expand=True, pady=(6, 16), **p)
-        self.kayit.configure(state="disabled")
-        self._kalite_durumu()
+        # Son indirilenler + katlanır ayrıntılar
+        alt = ctk.CTkFrame(self, fg_color="transparent")
+        alt.pack(fill="x", pady=(14, 0), **p)
+        self.alt_baslik = self._etiket(alt, "SON İNDİRİLENLER", "silik", font=self._yazi(11, kalin=True))
+        self.alt_baslik.pack(side="left")
+        self.ayrinti_btn = ctk.CTkButton(alt, text="Ayrıntılar ▸", width=96, height=24, fg_color="transparent",
+                                         hover_color=R["yuzey"], text_color=R["soluk"], font=self._yazi(12),
+                                         command=self._ayrintilar)
+        self.ayrinti_btn.pack(side="right")
+        cizgi = ctk.CTkFrame(self, height=1, fg_color=R["cizgi"])
+        cizgi.pack(fill="x", pady=(6, 0), **p)
+        # Alt alan sabit yükseklikte: "Ayrıntılar" listeyle teknik kaydı yer değiştirir,
+        # pencere boyu değişmez
+        self.alt_alan = ctk.CTkFrame(self, fg_color="transparent", height=140)
+        self.alt_alan.pack(fill="both", expand=True, pady=(0, 14), **p)
+        self.alt_alan.pack_propagate(False)
+        self.son_liste = ctk.CTkFrame(self.alt_alan, fg_color="transparent")
+        self.son_liste.pack(fill="both", expand=True)
+        self._son_listeyi_ciz()
+
+        self.kayit = ctk.CTkTextbox(self.alt_alan, font=ctk.CTkFont(family="Consolas", size=11),
+                                    fg_color=R["yuzey"], text_color=R["soluk"], corner_radius=KOSE,
+                                    border_width=0)
+        self.kayit.configure(state="disabled")  # "Ayrıntılar" ile açılır
+        self.bicim.set(self.bicim.get())  # sekmeyi kayıtlı seçime getir
 
     def _kalite_durumu(self):
         durum = "normal" if self.bicim.get() == "video" else "disabled"
-        self.kalite_menu.configure(state=durum)
+        self.kalite_sekme.configure(state=durum)
         self.uyumlu_kutu.configure(state=durum)
+        self.uyumlu_not.configure(text_color=RENK["silik"] if durum == "normal" else RENK["cizgi"])
+
+    def _klasor_yazisi(self) -> str:
+        """Ev klasörü kısaltılır: C:\\Users\\ad\\Downloads → ~\\Downloads"""
+        ev = str(Path.home())
+        k = str(Path(self.klasor))
+        return kisalt("~" + k[len(ev):] if k.lower().startswith(ev.lower()) else k, 60)
+
+    def _ayrintilar(self):
+        if self.kayit.winfo_ismapped():
+            self.kayit.pack_forget()
+            self.son_liste.pack(fill="both", expand=True)
+            self.ayrinti_btn.configure(text="Ayrıntılar ▸")
+            self.alt_baslik.configure(text="SON İNDİRİLENLER")
+        else:
+            self.son_liste.pack_forget()
+            self.kayit.pack(fill="both", expand=True, pady=(8, 0))
+            self.ayrinti_btn.configure(text="Listeye dön ◂")
+            self.alt_baslik.configure(text="AYRINTILAR")
+
+    def _durum_yaz(self, metin: str):
+        renk = ("hata" if metin.startswith(("Hata", "yt-dlp yok", "Güncelleme yapılamadı"))
+                else "basari" if metin.startswith("Tamamlandı") else "soluk")
+        self.durum.configure(text=metin, text_color=RENK[renk])
+
+    # ---- son indirilenler
+    def _son_listeyi_ciz(self):
+        for c in self.son_liste.winfo_children():
+            c.destroy()
+        son = self.ayar.get("son") or []
+        if not son:
+            self._etiket(self.son_liste, "Henüz bir şey indirmedin.", "silik",
+                         font=self._yazi(12)).pack(fill="x", pady=(10, 0))
+            return
+        for oge in son[:3]:
+            satir = ctk.CTkFrame(self.son_liste, fg_color="transparent", height=38)
+            satir.pack(fill="x", pady=(6, 0))
+            satir.pack_propagate(False)
+            self._sade_dugme(satir, "Göster", lambda y=oge.get("yol"): self._dosyayi_goster(y), 64, 28).pack(side="right")
+            yazi = ctk.CTkFrame(satir, fg_color="transparent")
+            yazi.pack(side="left", fill="x", expand=True)
+            self._etiket(yazi, kisalt(oge.get("ad", ""), 64), font=self._yazi(13)).pack(fill="x")
+            self._etiket(yazi, oge.get("ayrinti", ""), "silik", font=self._yazi(11)).pack(fill="x")
+
+    def _son_ekle(self, ad: str, ayrinti: str, yol: str | None):
+        from datetime import datetime
+        aylar = "Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara".split()
+        simdi = datetime.now()
+        oge = {"ad": ad, "ayrinti": f"{ayrinti} · {simdi.day} {aylar[simdi.month - 1]} {simdi:%H:%M}",
+               "yol": yol}
+        self.ayar["son"] = [oge] + [o for o in self.ayar.get("son") or [] if o.get("yol") != yol][:9]
+        if not self.smoke:
+            ayar_yaz(self.ayar)
+        self._son_listeyi_ciz()
+
+    def _dosyayi_goster(self, yol: str | None):
+        if yol and Path(yol).exists():
+            subprocess.Popen(f'explorer /select,"{yol}"')
+        elif yol and Path(yol).parent.exists():
+            os.startfile(Path(yol).parent)
+        else:
+            self._klasoru_ac()
+
+    # ---- link önizlemesi
+    def _onizleme_iste(self, *_):
+        """Yazmayı bitirmesini bekler (yarım sn), sonra bilgiyi arka planda alır."""
+        if self.onizleme_zamanlayici:
+            self.after_cancel(self.onizleme_zamanlayici)
+        self.onizleme_zamanlayici = self.after(500, self._onizleme_baslat)
+
+    def _onizleme_baslat(self):
+        self.onizleme_zamanlayici = None
+        url = self.link.get().strip()
+        anahtar = (url, self.liste.get())
+        if anahtar == self.onizleme_anahtar:
+            return
+        self.onizleme_anahtar = anahtar
+        self.onizleme_no += 1
+        if not url.startswith("http"):
+            self._onizleme_goster("bos")
+            return
+        if not self.hazir:  # yt-dlp hazır olunca tekrar denenir
+            self.onizleme_anahtar = None
+            self._onizleme_goster("bekliyor")
+            return
+        self._onizleme_goster("yukleniyor")
+        threading.Thread(target=self._onizleme_is, args=(url, self.liste.get(), self.onizleme_no),
+                         daemon=True).start()
+
+    def _onizleme_is(self, url, liste, no):
+        try:
+            import yt_dlp
+            s = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": not liste,
+                 "extract_flat": "in_playlist", "logger": SessizGunluk()}
+            with yt_dlp.YoutubeDL(s) as ydl:
+                b = ydl.extract_info(url, download=False)
+            if no != self.onizleme_no:
+                return
+            if b.get("_type") == "playlist":
+                adet = b.get("playlist_count") or len([e for e in b.get("entries") or [] if e])
+                ust = b.get("uploader") or b.get("channel") or ""
+                meta = " · ".join(x for x in ("Oynatma listesi", f"{adet} video", ust) if x)
+                ilk = next((e for e in b.get("entries") or [] if e), {}) or {}
+                kapak = self._kapak_adresi(b) or self._kapak_adresi(ilk)
+            else:
+                meta = " · ".join(x for x in (b.get("uploader") or b.get("channel") or b.get("extractor_key", ""),
+                                              sure_yaz(b.get("duration"))) if x)
+                kapak = self._kapak_adresi(b)
+            veri = {"no": no, "baslik": b.get("title") or url, "meta": meta, "resim": None}
+            self._gonder("onizleme", veri)
+            if kapak:
+                veri = dict(veri, resim=self._kapak_indir(kapak))
+                if veri["resim"]:
+                    self._gonder("onizleme", veri)
+        except Exception:
+            if no == self.onizleme_no:
+                self._gonder("onizleme", {"no": no, "hata": True})
+
+    @staticmethod
+    def _kapak_adresi(b: dict) -> str | None:
+        if b.get("extractor_key") in ("Youtube", "YoutubeTab") or b.get("ie_key") == "Youtube":
+            if b.get("id") and len(b["id"]) == 11:  # küçük jpg yeter, büyük webp'yi indirme
+                return f"https://i.ytimg.com/vi/{b['id']}/mqdefault.jpg"
+        if b.get("thumbnail"):
+            return b["thumbnail"]
+        kucukler = [t for t in b.get("thumbnails") or [] if t.get("url")]
+        if not kucukler:
+            return None
+        # 320 px'e en yakın olan
+        return min(kucukler, key=lambda t: abs((t.get("width") or 640) - 320))["url"]
+
+    @staticmethod
+    def _kapak_indir(url: str):
+        import io
+        from PIL import Image
+        try:
+            with http_istek(url, 10) as r:
+                resim = Image.open(io.BytesIO(r.read())).convert("RGB")
+        except Exception:
+            return None
+        # 16:9'a kırp (kenarlardan eşit), sonra iki kat boyuta küçült (yüksek DPI ekranlar için)
+        g, y = resim.size
+        hedef = 16 / 9
+        if g / y > hedef:
+            yeni_g = int(y * hedef)
+            resim = resim.crop(((g - yeni_g) // 2, 0, (g - yeni_g) // 2 + yeni_g, y))
+        else:
+            yeni_y = int(g / hedef)
+            resim = resim.crop((0, (y - yeni_y) // 2, g, (y - yeni_y) // 2 + yeni_y))
+        return resim.resize((ONIZLEME_BOYUT[0] * 2, ONIZLEME_BOYUT[1] * 2), Image.LANCZOS)
+
+    def _onizleme_goster(self, durum: str, veri: dict | None = None):
+        R = RENK
+        for c in self.onizleme.winfo_children():
+            c.destroy()
+        if durum in ("bos", "bekliyor", "hata"):
+            yazi = {"bos": "Linki yapıştırınca videonun kapağı ve adı burada görünür.",
+                    "bekliyor": "Program hazırlanıyor, bitince video bilgisi gelecek…",
+                    "hata": "Bu linkten bilgi alınamadı. Yine de İndir'i deneyebilirsin."}[durum]
+            self._etiket(self.onizleme, yazi, "silik", font=self._yazi(12), anchor="center").pack(expand=True)
+            return
+        kapak = ctk.CTkFrame(self.onizleme, fg_color=R["yuzey2"], corner_radius=4,
+                             width=ONIZLEME_BOYUT[0], height=ONIZLEME_BOYUT[1])
+        kapak.pack(side="left", padx=12, pady=12)
+        kapak.pack_propagate(False)
+        if veri and veri.get("resim"):
+            self.onizleme_resim = ctk.CTkImage(light_image=veri["resim"], dark_image=veri["resim"],
+                                               size=ONIZLEME_BOYUT)
+            ctk.CTkLabel(kapak, text="", image=self.onizleme_resim).pack(fill="both", expand=True)
+        yazi = ctk.CTkFrame(self.onizleme, fg_color="transparent")
+        yazi.pack(side="left", fill="both", expand=True, padx=(4, 14), pady=14)
+        if durum == "yukleniyor":
+            self._etiket(yazi, "Video bilgisi alınıyor…", "soluk", font=self._yazi(13)).pack(fill="x")
+            return
+        self._etiket(yazi, kisalt(veri["baslik"], 110), font=self._yazi(14, kalin=True), justify="left",
+                     wraplength=400).pack(fill="x", anchor="w")
+        self._etiket(yazi, veri["meta"], "soluk", font=self._yazi(12)).pack(fill="x", anchor="w", pady=(4, 0))
 
     def _yaz(self, metin: str):
         self.kayit.configure(state="normal")
@@ -476,7 +784,7 @@ class Uygulama(ctk.CTk):
         yeni = filedialog.askdirectory(initialdir=self.klasor)
         if yeni:
             self.klasor = yeni
-            self.klasor_etiket.configure(text=yeni)
+            self.klasor_etiket.configure(text=self._klasor_yazisi())
             self.ayar["klasor"] = yeni
             ayar_yaz(self.ayar)
 
@@ -486,7 +794,7 @@ class Uygulama(ctk.CTk):
 
     def _iptal(self):
         self.iptal_istendi = True
-        self.durum.configure(text="İptal ediliyor…")
+        self._durum_yaz("İptal ediliyor…")
 
     # ---- iş parçacığı -> arayüz
     def _olaylari_isle(self):
@@ -509,12 +817,19 @@ class Uygulama(ctk.CTk):
         if tur == "kayit":
             self._yaz(veri)
         elif tur == "durum":
-            self.durum.configure(text=veri)
+            self._durum_yaz(veri)
+        elif tur == "onizleme":
+            if veri["no"] == self.onizleme_no:
+                self._onizleme_goster("hata" if veri.get("hata") else "dolu", veri)
+        elif tur == "son":
+            self._son_ekle(**veri)
         elif tur == "oran":
             self.cubuk.set(veri)
         elif tur == "hazir":
             self.hazir = True
-            self.indir_btn.configure(text="İNDİR", state="normal")
+            self.indir_btn.configure(text="İndir", state="normal")
+            if self.link.get().strip() and not self.smoke:  # hazırlanırken yapıştırılmış link
+                self._onizleme_baslat()
             if self.smoke and self.smoke[2] in ("guncelle", "kart"):
                 pass  # _hazirla sürüm kontrolünden sonra kendisi devam eder
             elif self.smoke:
@@ -529,7 +844,7 @@ class Uygulama(ctk.CTk):
                 self.indir()
         elif tur == "bitti":
             self.indiriyor = False
-            self.indir_btn.configure(text="İNDİR", state="normal")
+            self.indir_btn.configure(text="İndir", state="normal")
             self.iptal_btn.configure(state="disabled")
             if self.smoke:
                 self.destroy()
@@ -565,20 +880,23 @@ class Uygulama(ctk.CTk):
     def _bildirim(self, baslik: str, metin: str, dugmeler: list):
         """Sol alt köşede bir kez kayarak beliren kart. dugmeler: (yazı, komut, ana_düğme_mi)."""
         self._bildirimi_kapat()
-        kart = ctk.CTkFrame(self, corner_radius=12, border_width=1,
-                            fg_color=("gray97", "gray16"), border_color=("gray70", "gray32"))
+        kart = ctk.CTkFrame(self, corner_radius=KOSE, border_width=1,
+                            fg_color=RENK["yuzey2"], border_color=RENK["cizgi"])
         # Sabit genişlik: CustomTkinter place(width=…) kabul etmez (v1.0.2–1.0.3 hatası);
         # başlık etiketine verilen genişlik kartın en az bu kadar geniş olmasını sağlar.
-        ctk.CTkLabel(kart, text=baslik, width=300, font=ctk.CTkFont(size=14, weight="bold"),
-                     anchor="w").pack(fill="x", padx=14, pady=(12, 2))
-        ctk.CTkLabel(kart, text=metin, justify="left", anchor="w", wraplength=290,
-                     font=ctk.CTkFont(size=12)).pack(fill="x", padx=14)
+        self._etiket(kart, baslik, width=300, font=self._yazi(14, kalin=True)).pack(fill="x", padx=16, pady=(14, 4))
+        self._etiket(kart, metin, "soluk", justify="left", wraplength=290,
+                     font=self._yazi(12)).pack(fill="x", padx=16)
         satir = ctk.CTkFrame(kart, fg_color="transparent")
-        satir.pack(fill="x", padx=14, pady=(10, 12))
+        satir.pack(fill="x", padx=16, pady=(12, 14))
         for yazi, komut, ana in reversed(dugmeler):
-            renk = {} if ana else {"fg_color": "transparent", "border_width": 1,
-                                   "text_color": ("gray20", "gray85"), "hover_color": ("gray85", "gray25")}
-            ctk.CTkButton(satir, text=yazi, width=90, height=30, command=komut, **renk).pack(side="right", padx=(6, 0))
+            if ana:
+                d = ctk.CTkButton(satir, text=yazi, width=90, height=30, command=komut, corner_radius=KOSE,
+                                  fg_color=RENK["vurgu"], hover_color=RENK["vurgu_koyu"], text_color="#FFFFFF",
+                                  font=self._yazi(12, kalin=True))
+            else:
+                d = self._sade_dugme(satir, yazi, komut, 90, 30)
+            d.pack(side="right", padx=(6, 0))
         self.kart = kart
         # Aşağıdan yukarı tek seferlik kayma (yavaşlayarak durur)
         adim_sayisi, baslangic, bitis = 14, 140, -16
@@ -622,7 +940,7 @@ class Uygulama(ctk.CTk):
         if not self._ytdlp_hazirla():
             return
         self._gonder("oran", 0)
-        self._gonder("durum", "Hazır. Linki yapıştırıp İNDİR'e bas.")
+        self._gonder("durum", "Hazır. Linki yapıştırıp İndir'e bas.")
         self._gonder("hazir")
         if kurulu_kopya_mi():  # her açılışta sürüm/boyut güncel kalsın (güncellemeden sonra da)
             try:
@@ -719,7 +1037,7 @@ class Uygulama(ctk.CTk):
         if not self.yeni_surum:
             return
         if self.indiriyor:
-            self.durum.configure(text="Önce indirmenin bitmesini bekle, sonra güncelle.")
+            self._durum_yaz("Önce indirmenin bitmesini bekle, sonra güncelle.")
             return
         self._bildirimi_kapat()
         if not DONDURULMUS:
@@ -753,13 +1071,14 @@ class Uygulama(ctk.CTk):
         if not self.hazir or self.indiriyor:
             return
         if not url.startswith("http"):
-            self.durum.configure(text="Geçerli bir link yapıştır (http… ile başlamalı).")
+            self._durum_yaz("Geçerli bir link yapıştır (http… ile başlamalı).")
             return
         self.ayar.update(bicim=self.bicim.get(), kalite=self.kalite.get(), uyumlu=self.uyumlu.get())
         if not self.smoke:  # testler gerçek ayarları değiştirmesin
             ayar_yaz(self.ayar)
         self.indiriyor = True
         self.iptal_istendi = False
+        self.son_dosya = None
         self.indir_btn.configure(text="İndiriliyor…", state="disabled")
         self.iptal_btn.configure(state="normal")
         self.cubuk.set(0)
@@ -846,6 +1165,8 @@ class Uygulama(ctk.CTk):
             self._gonder("oran", 1)
 
     def _islem(self, d):
+        if d["status"] == "finished" and d.get("info_dict", {}).get("filepath"):
+            self.son_dosya = d["info_dict"]["filepath"]
         if d["status"] == "started":
             ad = {"Merger": "Görüntü ve ses birleştiriliyor…",
                   "ExtractAudio": "MP3'e dönüştürülüyor…",
@@ -861,6 +1182,9 @@ class Uygulama(ctk.CTk):
             if bilgi and bilgi.get("_type") == "playlist":
                 adet = len([e for e in bilgi.get("entries") or [] if e])
                 self._gonder("kayit", f"✓ Liste bitti: {bilgi.get('title')} ({adet} öğe)")
+                klasor_yolu = str(Path(self.son_dosya).parent) if self.son_dosya else None
+                self._gonder("son", {"ad": bilgi.get("title") or "Oynatma listesi",
+                                     "ayrinti": f"Liste · {adet} öğe", "yol": klasor_yolu})
             elif bilgi:
                 if bicim == "video":
                     ayrinti = " · ".join(x for x in (
@@ -870,7 +1194,9 @@ class Uygulama(ctk.CTk):
                 else:
                     ayrinti = "MP3"
                 self._gonder("kayit", f"✓ İndirildi: {bilgi.get('title')} ({ayrinti})")
-            self._gonder("durum", "Tamamlandı. Dosya klasörde – 'Aç' ile görebilirsin.")
+                yol = self.son_dosya or (bilgi.get("requested_downloads") or [{}])[0].get("filepath")
+                self._gonder("son", {"ad": bilgi.get("title") or "Video", "ayrinti": ayrinti, "yol": yol})
+            self._gonder("durum", "Tamamlandı. Aşağıdaki listeden 'Göster' ile dosyayı açabilirsin.")
         except Iptal:
             self._gonder("durum", "İptal edildi.")
             self._gonder("kayit", "İndirme iptal edildi (yarım dosyalar klasörde .part olarak kalabilir).")
@@ -878,7 +1204,7 @@ class Uygulama(ctk.CTk):
             if "Iptal" in repr(e):
                 self._gonder("durum", "İptal edildi.")
             else:
-                self._gonder("durum", "Hata oluştu – ayrıntı aşağıda.")
+                self._gonder("durum", "Hata oluştu – ayrıntı için 'Ayrıntılar'a bak.")
                 self._gonder("kayit", f"HATA: {e}")
         finally:
             self._gonder("oran", 0 if self.iptal_istendi else 1)

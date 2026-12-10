@@ -25,7 +25,7 @@ a = Analysis(
     ["video_indirici.py"],
     hiddenimports=gizli,
     datas=collect_data_files("customtkinter") + collect_data_files("certifi") + [("simge.ico", ".")],
-    excludes=["PIL", "numpy", "PyInstaller"],
+    excludes=["numpy", "PyInstaller"],  # PIL lazım: önizleme kapak resmi
 )
 # yt-dlp ve çözücüsü paketten çıkarılır: çalışırken güncel sürümü indirilecek
 a.pure = [m for m in a.pure if not m[0].split(".")[0] in ("yt_dlp", "yt_dlp_ejs")]
